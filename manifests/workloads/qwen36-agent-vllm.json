@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "qwen36-agent-vllm",
   "name": "Qwen3.6-35B-A3B Agent Ready",
   "category": "llm",

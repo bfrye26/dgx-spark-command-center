@@ -1,7 +1,6 @@
 from __future__ import annotations
 import os
 import socket
-from pathlib import Path
 from typing import Any
 from .paths import CONFIG_FILE, SECRETS_FILE, LEGACY_CONFIG, ensure_dirs
 from .util import atomic_json, load_json, secret_token
@@ -14,7 +13,6 @@ DEFAULT_CONFIG = {
         "topology": "single",
         "controller": socket.gethostname(),
         "ssh_user": os.environ.get("USER", ""),
-        "ssh_identity": str(Path.home() / ".ssh" / "dgxcc_ed25519"),
         "nodes": [],
     },
     "web": {
@@ -41,37 +39,17 @@ DEFAULT_CONFIG = {
         "node_exporter_port": 9100,
     },
     "preferences": {
-        "default_interface": "api",
         "allow_experimental": False,
-        "keep_models_on_uninstall": True,
     },
     "updates": {
         "feed_url": "",
-        "auto_update_workers": True,
     },
     "upgrades": {
         "keep_snapshots": 3,
         "reconcile_infrastructure": True,
-        "update_workers": True,
-    },
-    "jobs": {
-        "auto_prepare": False,
-        "max_parallel_per_node": 1,
-    },
-    "scheduler": {
-        "prefer_cached_models": True,
-        "replicate_when_wait_seconds": 600,
-        "enforce_reservations": True,
     },
     "workflows": {
-        "enabled": True,
         "max_steps": 100,
-        "schedules_enabled": True,
-        "webhooks_enabled": True,
-    },
-    "notifications": {
-        "enabled": True,
-        "retention_days": 30,
     },
     "recovery": {
         "enabled": True,
@@ -82,7 +60,7 @@ DEFAULT_CONFIG = {
         "session_hours": 12,
         "default_job_quota": 20,
     },
-    "legacy": {"imported": False, "config_path": str(LEGACY_CONFIG)},
+    "legacy": {"imported": False},
 }
 
 def _deep_merge(a: dict, b: dict) -> dict:

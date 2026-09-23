@@ -20,7 +20,6 @@
     "image_editing"
   ],
   "handler": "native_omni",
-  "legacy_action": "--qwen-image",
   "summary": "Qwen-Image-2.1 through vLLM-Omni only when the installed runtime explicitly registers QwenImage21Pipeline; otherwise use ComfyUI.",
   "native_kind": "qwen-image",
   "notes": [

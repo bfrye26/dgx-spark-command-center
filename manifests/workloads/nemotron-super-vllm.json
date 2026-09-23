@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "nemotron-super-vllm",
   "name": "Nemotron 3 Super 120B NVFP4",
   "category": "llm",

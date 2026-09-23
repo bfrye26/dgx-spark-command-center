@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "gpt-oss-20b-vllm",
   "name": "GPT-OSS 20B MXFP4",
   "category": "llm",

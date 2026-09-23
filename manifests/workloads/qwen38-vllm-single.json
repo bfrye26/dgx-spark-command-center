@@ -5,7 +5,6 @@
   "maturity": "verified",
   "recommended": true,
   "min_sparks": 1,
-  "scales_out": true,
   "backends": [
     "vLLM"
   ],
@@ -21,6 +20,5 @@
     "vision"
   ],
   "handler": "native_qwen_single",
-  "legacy_action": "--single-vllm",
   "summary": "Runs Qwen3.8-27B on one Spark and leaves other nodes available for other work."
 }

@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "qwen38-fp8-vllm",
   "name": "Qwen3.8-27B FP8",
   "category": "llm",

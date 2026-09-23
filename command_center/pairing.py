@@ -324,7 +324,6 @@ def _load_cfg():
                 "topology": "single",
                 "controller": "",
                 "ssh_user": getpass.getuser(),
-                "ssh_identity": str(PAIR_KEY),
                 "nodes": [],
             },
             "web": {"host": "127.0.0.1", "port": 8787, "require_auth": True},
@@ -336,9 +335,7 @@ def _load_cfg():
                 "node_exporter_port": 9100,
             },
             "preferences": {
-                "default_interface": "api",
                 "allow_experimental": False,
-                "keep_models_on_uninstall": True,
             },
             "legacy": {"imported": False},
         }
@@ -368,7 +365,6 @@ def save_cluster(local_card, peer_cards, topology="direct-2"):
         "topology": topology if len(nodes) > 1 else "single",
         "controller": controller["hostname"],
         "ssh_user": local_card.get("username", getpass.getuser()),
-        "ssh_identity": str(PAIR_KEY),
         "nodes": nodes,
     })
     CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")

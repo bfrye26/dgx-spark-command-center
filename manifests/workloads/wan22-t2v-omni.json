@@ -19,7 +19,6 @@
     "video_t2v"
   ],
   "handler": "native_omni",
-  "legacy_action": "--wan-t2v",
   "summary": "Text-to-video service using the vLLM-Omni video API.",
   "native_kind": "wan-t2v"
 }

@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "qwen3-8b-fast-vllm",
   "name": "Qwen3 8B Fast Start",
   "category": "llm",

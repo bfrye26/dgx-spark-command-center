@@ -5,7 +5,6 @@
   "maturity": "official",
   "recommended": true,
   "min_sparks": 1,
-  "scales_out": true,
   "backends": [
     "DGX Dashboard"
   ],

@@ -5,7 +5,6 @@
   "maturity": "verified",
   "recommended": true,
   "min_sparks": 2,
-  "scales_out": true,
   "backends": [
     "vLLM",
     "Ray"

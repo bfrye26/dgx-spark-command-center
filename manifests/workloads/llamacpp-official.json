@@ -1,5 +1,4 @@
 {
-  "schema_version": 4,
   "id": "llamacpp-official",
   "name": "llama.cpp CUDA recipe",
   "category": "llm",
