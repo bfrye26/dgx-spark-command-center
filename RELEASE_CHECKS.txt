@@ -1,4 +1,4 @@
-DGX Spark Command Center V5.2.1 - Release Checks
+DGX Spark Command Center V5.2.2 - Release Checks
 
 PASS  Unit/regression suite: 97 tests
 PASS  Python compileall
@@ -30,4 +30,4 @@ V5.2 transactional upgrade path:
 - dashboard upgrades defer the controller service restart until the persistent operation result is written
 
 Hardware/runtime note:
-The release suite cannot emulate a real GB10, Docker/NVIDIA driver state, SSH/ConnectX links, systemd user session, or a live multi-Spark rollout. Run ./upgrade --check first and smoke-test V5.2.1 on the target controller/worker cluster.
+The release suite cannot emulate a real GB10, Docker/NVIDIA driver state, SSH/ConnectX links, systemd user session, or a live multi-Spark rollout. Run ./upgrade --check first and smoke-test V5.2.2 on the target controller/worker cluster.

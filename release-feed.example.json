@@ -1,6 +1,6 @@
 {
-  "version": "5.2.1",
-  "url": "https://example.com/dgx-spark-command-center-v5.2.1.zip",
+  "version": "5.2.2",
+  "url": "https://example.com/dgx-spark-command-center-v5.2.2.zip",
   "sha256": "REPLACE_WITH_RELEASE_SHA256",
-  "notes": "V5.2.1 hardens the transactional upgrader: same-version packages are clean no-ops, non-interactive confirmation no longer throws EOFError, and unattended SSH/Windows callers receive clear --yes behaviour."
+  "notes": "V5.2.2 is a maintenance release: no runtime behavior changes. Dead code, duplicate helpers, unused config defaults, and the unused psutil dependency were removed; the 97-test suite and release checks remain green."
 }

@@ -12,8 +12,8 @@ V5.2 adds a single transactional upgrade engine shared by the Linux package scri
 For an existing installation, extract the new release on the controller and run:
 
 ```bash
-unzip -o dgx-spark-command-center-v5.2.1.zip
-cd dgx-spark-command-center-v5.2.1
+unzip -o dgx-spark-command-center-v5.2.2.zip
+cd dgx-spark-command-center-v5.2.2
 ./upgrade --check
 ./upgrade
 ```
@@ -35,7 +35,7 @@ From Windows PowerShell, V5.2 can perform the same flow without manually copying
 
 ```powershell
 .\windows\upgrade-command-center.ps1 `
-  -Package .\dgx-spark-command-center-v5.2.1.zip `
+  -Package .\dgx-spark-command-center-v5.2.2.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME
 ```
@@ -216,8 +216,8 @@ Guided playbooks are kept separate from managed services. Preparing a guided rec
 Requirements are DGX OS, Docker with NVIDIA GPU access, Python 3.10+, Git, SSH, curl, systemd user services, and at least 10 GB free in the home filesystem.
 
 ```bash
-unzip -o dgx-spark-command-center-v5.2.1.zip
-cd dgx-spark-command-center-v5.2.1
+unzip -o dgx-spark-command-center-v5.2.2.zip
+cd dgx-spark-command-center-v5.2.2
 chmod +x install.sh
 ./install.sh
 ```
@@ -261,7 +261,7 @@ The included PowerShell deployment helper can also upload/install a release:
 
 ```powershell
 .\windows\send-to-sparks.ps1 `
-  -ZipPath .\dgx-spark-command-center-v5.2.1.zip `
+  -ZipPath .\dgx-spark-command-center-v5.2.2.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME
 ```

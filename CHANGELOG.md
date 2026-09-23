@@ -1,3 +1,9 @@
+# 5.2.2
+
+- Maintenance release: no runtime behavior changes; the V5.2.1 feature set and upgrade engine are unchanged.
+- Removed verified-dead code, nine duplicate node-lookup helpers, the duplicate version parser, unused configuration defaults, unread manifest metadata, and the unused `psutil` dependency (net -290 lines).
+- Release checks and the 97-test regression suite remain green.
+
 # 5.2.1
 
 - Fixed `./upgrade` crashing with `EOFError: EOF when reading a line` when confirmation was requested from a non-interactive SSH, automation, or redirected-stdin session. Non-interactive upgrades now exit cleanly with an instruction to use `--yes`, while the Windows updater continues to pass `--yes` automatically.

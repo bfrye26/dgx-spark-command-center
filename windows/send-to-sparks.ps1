@@ -1,5 +1,5 @@
 param(
-  [string]$ZipPath = ".\dgx-spark-command-center-v5.2.1.zip",
+  [string]$ZipPath = ".\dgx-spark-command-center-v5.2.2.zip",
   [string]$Controller,
   [string]$UserName,
   [string[]]$Workers = @(),
