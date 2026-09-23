@@ -4,7 +4,7 @@ import shlex
 from dataclasses import dataclass, asdict
 
 from .config import load_config
-from .executor import Node, Executor
+from .executor import Executor, nodes_from_config as _nodes
 from .registry import Registry
 from .record_utils import canonical_container_records, record_node
 
@@ -18,12 +18,6 @@ class Finding:
 
     def to_dict(self):
         return asdict(self)
-
-
-def _nodes(cfg=None):
-    cfg = cfg or load_config()
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 def _port_list(ex: Executor):

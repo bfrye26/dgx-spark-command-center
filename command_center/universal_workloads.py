@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .config import load_config
-from .executor import Executor, Node
+from .executor import Executor, nodes_from_config as _nodes
 from .inventory import collect_cluster
 from .placement import score_nodes
 from .registry import Registry
@@ -18,11 +18,6 @@ _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9./:@_-]{0,250}$")
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _nodes(cfg):
-    user = cfg.get("cluster", {}).get("ssh_user", "")
-    return [Node.from_dict(item, user) for item in cfg.get("cluster", {}).get("nodes", [])]
 
 
 def validate_spec(spec: dict[str, Any]) -> dict[str, Any]:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -10,6 +9,8 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .migrations import version_tuple
 
 HOME = Path.home()
 BASE = HOME / ".local" / "share" / "dgx-spark-command-center"
@@ -25,11 +26,6 @@ CONTROL_DATA_FILES = (
     "state.json", "operations.db", "users.db", "jobs.db", "workbench.db", "workbench-media.db",
     "benchmarks.json", "runtime-pins.json", "resources.json", "workflows.db", "events.db", "migration-state.json",
 )
-
-
-def version_tuple(value: str) -> tuple[int, ...]:
-    nums = [int(x) for x in re.findall(r"\d+", str(value or "0"))[:4]]
-    return tuple((nums + [0, 0, 0, 0])[:4])
 
 
 def installed_version() -> str:

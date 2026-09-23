@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 from .util import run
 from pathlib import Path
+from .config import load_config
 
 @dataclass
 class Node:
@@ -49,3 +50,9 @@ class Executor:
             return self.command("true", timeout=8).returncode == 0
         except Exception:
             return False
+
+
+def nodes_from_config(cfg: dict[str, Any] | None = None) -> list[Node]:
+    cfg = cfg or load_config()
+    user = cfg["cluster"].get("ssh_user", "")
+    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]

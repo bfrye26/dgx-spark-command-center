@@ -6,7 +6,7 @@ import subprocess
 from . import __version__
 from .config import load_config, save_config, load_secrets
 from .discovery import discover_models, discover_nvidia_playbooks
-from .executor import Node
+from .executor import Node, nodes_from_config as nodes
 from .inventory import collect_cluster
 from .manifests import Catalog
 from .monitoring import install_exporters, install_controller, remove_monitoring
@@ -35,10 +35,6 @@ from .legacy_migration import (
     remove_all_safe as legacy_remove_all_safe,
     flattened as legacy_flattened,
 )
-
-def nodes(cfg):
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 def controller(cfg):
     nds = nodes(cfg)

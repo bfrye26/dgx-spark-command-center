@@ -11,9 +11,9 @@ from urllib.parse import quote
 import requests
 
 from .backend_versions import image as backend_image, capture_digest
-from .config import load_config, load_secrets
+from .config import load_secrets
 from .hf_auth import headers as hf_headers, explain_download_error
-from .executor import Executor, Node
+from .executor import Executor, Node, nodes_from_config as _nodes
 from .paths import DATA_DIR
 
 HF_API = "https://huggingface.co/api"
@@ -44,12 +44,6 @@ CATEGORY_LABELS = {
 }
 DASHBOARD_CAPABLE = {"checkpoint", "lora", "vae", "upscaler"}
 MODEL_EXTENSIONS = {".safetensors", ".ckpt", ".pt", ".pth", ".bin"}
-
-
-def _nodes(cfg=None) -> list[Node]:
-    cfg = cfg or load_config()
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 def _node(node_name: str, cfg=None) -> Node:

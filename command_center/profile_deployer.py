@@ -4,7 +4,7 @@ import copy
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .config import load_config
-from .executor import Node
+from .executor import Node, nodes_from_config as _nodes
 from .manifests import Catalog
 from .native_workloads import known_gpu_workloads, stop_known_gpu_workloads
 from .planner import plan_install
@@ -26,11 +26,6 @@ AUTO_PROFILES = {
 
 def is_automatic(profile_id: str) -> bool:
     return profile_id in AUTO_PROFILES
-
-
-def _nodes(cfg):
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(d, user) for d in cfg["cluster"].get("nodes", [])]
 
 
 def _desired(profile_id: str, nodes: list[Node], creative_choice: str | None = None):

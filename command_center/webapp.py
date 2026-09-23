@@ -14,7 +14,7 @@ from . import __version__
 from .config import load_config, load_secrets, save_secrets
 from .hf_auth import token_status as hf_token_status, save_token as hf_save_token, remove_token as hf_remove_token, repo_access as hf_repo_access
 from .image_families import catalog as image_family_catalog, plan as image_family_plan
-from .executor import Node, Executor
+from .executor import Executor, nodes_from_config as _nodes
 from .inventory import collect_cluster
 from .manifests import Catalog
 from .registry import Registry
@@ -95,12 +95,6 @@ def guard(req, role="viewer"):
         if not supplied or not hmac.compare_digest(supplied, csrf):
             raise HTTPException(status_code=403, detail="CSRF validation failed")
     return user
-
-
-def _nodes(cfg=None):
-    cfg = cfg or load_config()
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 @app.get("/", response_class=HTMLResponse)

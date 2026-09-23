@@ -7,8 +7,9 @@ import json
 import os
 import re
 import socket
-import subprocess
 from pathlib import Path
+
+from .util import run
 
 PAIR_PREFIX = "DGXCCPAIR1."
 CONFIG_DIR = Path.home() / ".config" / "dgx-spark-command-center"
@@ -18,10 +19,6 @@ SSH_DIR = Path.home() / ".ssh"
 PAIR_KEY = SSH_DIR / "dgxcc_ed25519"
 AUTH_KEYS = SSH_DIR / "authorized_keys"
 SSH_CONFIG = SSH_DIR / "config"
-
-
-def run(cmd, timeout=20):
-    return subprocess.run(cmd, text=True, capture_output=True, timeout=timeout)
 
 
 def ensure_dirs():

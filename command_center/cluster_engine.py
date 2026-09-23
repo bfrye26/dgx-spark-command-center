@@ -4,7 +4,7 @@ import shlex
 import time
 
 from .config import load_config, load_secrets, save_secrets
-from .executor import Node, Executor
+from .executor import Node, Executor, nodes_from_config as _nodes
 from .native_workloads import VLLM_IMAGE, QWEN_MODEL, stop_known_gpu_workloads, ensure_docker
 from .backend_versions import image, capture_digest
 from .registry import Registry
@@ -14,12 +14,6 @@ from .workers import bootstrap_all
 RUN_CLUSTER_URL = "https://raw.githubusercontent.com/vllm-project/vllm/refs/heads/main/examples/ray_serving/run_cluster.sh"
 TRTLLM_IMAGE = image("tensorrt_llm_image")
 TRTLLM_MODEL = "nvidia/Qwen3-235B-A22B-FP4"
-
-
-def _nodes(cfg=None):
-    cfg = cfg or load_config()
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 def _controller(nodes):

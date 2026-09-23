@@ -2,17 +2,12 @@ from __future__ import annotations
 
 
 from .config import load_config, save_config
-from .executor import Node
+from .executor import nodes_from_config as _nodes
 from .manifests import Catalog
 from .registry import Registry
 from .workers import bootstrap_worker
 from .workloads import WorkloadManager
 from .record_utils import canonical_container_records
-
-
-def _nodes(cfg):
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 def replacement_plan(old_name: str, new_name: str):

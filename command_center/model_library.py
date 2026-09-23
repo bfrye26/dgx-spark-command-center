@@ -6,18 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from .config import load_config
-from .executor import Node, Executor
+from .executor import Executor, Node, nodes_from_config as _nodes
 from .registry import Registry
 from .hf_auth import explain_download_error
 from .backend_versions import image as backend_image, capture_digest
 
 PAIR_KEY = Path.home() / ".ssh" / "dgxcc_ed25519"
-
-
-def _nodes(cfg=None):
-    cfg = cfg or load_config()
-    user = cfg["cluster"].get("ssh_user", "")
-    return [Node.from_dict(n, user) for n in cfg["cluster"].get("nodes", [])]
 
 
 def _model_rows(node: Node) -> list[dict[str, Any]]:
