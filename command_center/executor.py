@@ -1,5 +1,4 @@
 from __future__ import annotations
-import shlex
 from dataclasses import dataclass
 from typing import Any
 from .util import run

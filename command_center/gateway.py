@@ -207,11 +207,6 @@ def _stream_selected(ident: str, rec: dict[str, Any], path: str, payload: dict[s
     )
 
 
-def _forward(capability: str, path: str, payload: dict[str, Any], *, model: str = "", instance: str = ""):
-    ident, rec = _choose(capability, model=model, instance=instance)
-    return _forward_selected(ident, rec, path, payload)
-
-
 @app.get("/health")
 async def health():
     return {"ok": True, "version": __version__}

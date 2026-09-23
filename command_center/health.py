@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import shlex
 from dataclasses import dataclass, asdict
-from typing import Any
 
 from .config import load_config
 from .executor import Node, Executor
@@ -30,11 +29,6 @@ def _nodes(cfg=None):
 def _port_list(ex: Executor):
     p = ex.command("ss -ltnp 2>/dev/null || true", timeout=15)
     return p.stdout
-
-
-def _container_records(rec: dict[str, Any], cfg: dict[str, Any]):
-    # Backwards-compatible wrapper used by older callers and release tests.
-    return canonical_container_records(rec, cfg)
 
 
 def scan(cfg=None, registry=None):
@@ -89,7 +83,7 @@ def scan(cfg=None, registry=None):
         if not isinstance(rec, dict):
             findings.append(Finding("warning", key, "invalid_record", "The workload registry record is malformed.", "reconcile"))
             continue
-        containers = _container_records(rec, cfg)
+        containers = canonical_container_records(rec, cfg)
         for item in containers:
             node = next((n for n in nodes if n.name == item.get("node")), None)
             if not node:

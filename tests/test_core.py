@@ -1,4 +1,3 @@
-import io
 import base64
 import json
 import sqlite3
@@ -11,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from command_center import __version__
-from command_center.health import _container_records, scan as health_scan
+from command_center.health import scan as health_scan
 from command_center import job_queue
 from command_center.job_queue import _endpoint_bases
 from command_center.manifests import Catalog
@@ -25,7 +24,7 @@ from command_center.comfy_api import (
     build_checkpoint_prompt, build_checkpoint_img2img_prompt, build_flux_checkpoint_prompt, build_flux2_prompt,
     is_comfyui_record, health as comfy_health, generate_qwen21,
 )
-from command_center.config import load_secrets, normalize_network_bindings
+from command_center.config import normalize_network_bindings
 from command_center.record_utils import canonical_container_records, record_node
 from command_center.workloads import WorkloadManager
 from command_center.connections import build_connection_info
@@ -123,7 +122,7 @@ class SafetyTests(unittest.TestCase):
                 {"name": "dgx-dcgm-exporter", "node": "spark"},
                 {"name": "dgx-prometheus", "node": "spark"},
             ],
-            _container_records(record, cfg),
+            canonical_container_records(record, cfg),
         )
 
         registry = mock.Mock()

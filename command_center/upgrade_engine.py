@@ -7,7 +7,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,11 +53,6 @@ def _config() -> dict:
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
-
-
-def _target_python(root: Path) -> list[str]:
-    py = VENV / "bin" / "python"
-    return [str(py if py.exists() else Path(sys.executable))]
 
 
 def _run(cmd: list[str], *, timeout: int = 1800, check: bool = True, env: dict | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -420,7 +414,3 @@ def run_upgrade(root: Path, *, controller_only: bool = False, repair: bool = Fal
             raise RuntimeError(f"Upgrade failed: {exc}. Automatic rollback ALSO failed: {rollback_exc}") from exc
         _set_snapshot_status(snapshot, "auto-rolled-back", error=str(exc))
         raise RuntimeError(f"Upgrade failed and the previous version was restored: {exc}") from exc
-
-
-def repair_current(root: Path) -> dict:
-    return run_upgrade(root, controller_only=False, repair=True, allow_downgrade=False)

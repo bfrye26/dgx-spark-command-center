@@ -82,6 +82,3 @@ _TEMPLATES: list[dict[str, Any]] = [
 def catalog() -> list[dict[str, Any]]:
     return deepcopy(_TEMPLATES)
 
-
-def get(template_id: str) -> dict[str, Any] | None:
-    return next((deepcopy(x) for x in _TEMPLATES if x["id"] == template_id), None)

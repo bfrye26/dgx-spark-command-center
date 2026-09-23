@@ -4,8 +4,6 @@ import argparse
 import json
 import re
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Callable
 
 from .paths import DATA_DIR
 

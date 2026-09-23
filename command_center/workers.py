@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -18,9 +17,6 @@ from .paths import ROOT
 from .registry import Registry
 
 PAIR_KEY = Path.home() / ".ssh" / "dgxcc_ed25519"
-REMOTE_BASE = "$HOME/.local/share/dgx-spark-command-center"
-REMOTE_APP = f"{REMOTE_BASE}/app"
-REMOTE_CLI = "$HOME/.local/bin/dgx-spark"
 
 
 @dataclass
@@ -376,12 +372,3 @@ rm -f "$HOME/.config/dgx-spark-command-center/worker.json"
     reg.event("worker_uninstall", {"node": node.name, "kept_workloads": keep_workloads})
     reg.save()
 
-
-def remote_dgx(node: Node, args: str, timeout: int = 3600):
-    ex = Executor(node)
-    command = (
-        'export PATH="$HOME/.local/bin:$PATH"; '
-        'export DGXCC_WORKER_CALL=1; '
-        f'"$HOME/.local/bin/dgx-spark" {args}'
-    )
-    return ex.command(command, timeout=timeout)

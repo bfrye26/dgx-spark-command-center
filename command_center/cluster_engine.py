@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import shlex
 import time
-from pathlib import Path
 
 from .config import load_config, load_secrets, save_secrets
 from .executor import Node, Executor

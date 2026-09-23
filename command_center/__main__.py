@@ -2,7 +2,6 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-import sys
 
 from . import __version__
 from .config import load_config, save_config, load_secrets
@@ -11,7 +10,6 @@ from .executor import Node
 from .inventory import collect_cluster
 from .manifests import Catalog
 from .monitoring import install_exporters, install_controller, remove_monitoring
-from .models import cached_models
 from .paths import SECRETS_FILE
 from .recommend import INTENTS, recommendations
 from .registry import Registry

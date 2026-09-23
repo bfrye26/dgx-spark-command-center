@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from .config import load_secrets, save_secrets
 from .backend_versions import image, capture_digest
 from .executor import Node, Executor
-from .util import secret_token, run
-from pathlib import Path
+from .util import secret_token
 
 VLLM_IMAGE = image("vllm_image")
 OMNI_IMAGE = image("vllm_omni_image")
@@ -729,24 +728,3 @@ test -s assets/workflows/qwen-image-2.1-edit.json
     ]
     return result
 
-def install_openwebui(node: Node, backend_url: str, api_key: str = ""):
-    ensure_docker(node)
-    ex = Executor(node)
-    ex.command("docker rm -f open-webui >/dev/null 2>&1 || true", timeout=60)
-    key = api_key or _api_key()
-    cmd = (
-        "docker run -d --name open-webui --restart unless-stopped --network host "
-        f"-e OPENAI_API_BASE_URL={shlex.quote(backend_url)} "
-        f"-e OPENAI_API_KEY={shlex.quote(key)} "
-        "-v open-webui:/app/backend/data ghcr.io/open-webui/open-webui:main"
-    )
-    p = ex.command(cmd, timeout=1800)
-    if p.returncode != 0:
-        raise RuntimeError((p.stderr or p.stdout).strip())
-    return NativeResult(
-        node=node.name,
-        workload="open-webui",
-        containers=[{"node": node.name, "name": "open-webui", "image": "ghcr.io/open-webui/open-webui:main"}],
-        models=[],
-        endpoint=f"http://{node.management_ip}:8080",
-    )

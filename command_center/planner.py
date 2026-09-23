@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, asdict
 from typing import Any
 
-from .executor import Node, Executor
+from .executor import Node
 from .inventory import collect_node
 from .native_workloads import known_gpu_workloads
 

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import load_config, load_secrets, save_config
-from .paths import DATA_DIR, CONFIG_FILE, STATE_FILE, ROOT
+from .paths import DATA_DIR, STATE_FILE, ROOT
 from .registry import Registry
 from .model_library import library as model_library
 

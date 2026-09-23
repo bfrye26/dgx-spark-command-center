@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 
 from .config import load_config, save_config
 from .executor import Node

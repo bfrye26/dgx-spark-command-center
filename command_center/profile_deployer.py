@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .config import load_config

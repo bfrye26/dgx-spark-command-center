@@ -2,8 +2,7 @@ from __future__ import annotations
 import shlex
 from .executor import Node, Executor
 from .native_workloads import (
-    install_qwen_single, install_vllm, install_omni, install_comfyui, install_qwen_image_comfyui, install_openwebui,
-    QWEN_IMAGE, WAN_T2V, WAN_I2V,
+    install_qwen_single, install_vllm, install_omni, install_comfyui, install_qwen_image_comfyui,
 )
 from .cluster_engine import install_vllm_cluster, install_trtllm_cluster
 from .record_utils import canonical_container_records, record_node

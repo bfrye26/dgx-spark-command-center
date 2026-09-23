@@ -85,24 +85,6 @@ def get_media(media_id: str) -> dict[str, Any] | None:
     return item
 
 
-def list_media(owner: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
-    query = "SELECT * FROM media"
-    args: list[Any] = []
-    if owner is not None:
-        query += " WHERE owner=?"
-        args.append(owner)
-    query += " ORDER BY created_at DESC LIMIT ?"
-    args.append(max(1, min(int(limit), 500)))
-    with closing(_conn()) as c:
-        rows = c.execute(query, args).fetchall()
-    out = []
-    for row in rows:
-        item = dict(row)
-        item["url"] = f"/api/workbench/media/{item['id']}"
-        out.append(item)
-    return out
-
-
 def read_media(media_id: str) -> tuple[dict[str, Any], bytes]:
     item = get_media(media_id)
     if not item:

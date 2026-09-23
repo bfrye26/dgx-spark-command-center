@@ -5,7 +5,6 @@ import sqlite3
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from .paths import DATA_DIR

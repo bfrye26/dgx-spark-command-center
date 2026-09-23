@@ -17,25 +17,6 @@ QWEN_VAE = "qwen_image_2.1_vae_bf16.safetensors"
 FLUX2_DIFFUSION_DEFAULT = "flux2_dev_fp8mixed.safetensors"
 FLUX2_TEXT_ENCODER_DEFAULT = "mistral_3_small_flux2_fp8.safetensors"
 FLUX2_VAE_DEFAULT = "flux2-vae.safetensors"
-REQUIRED_NODES = {
-    "UNETLoader",
-    "CLIPLoader",
-    "VAELoader",
-    "TextEncodeQwenImage21",
-    "EmptyLatentImage",
-    "KSampler",
-    "VAEDecode",
-    "SaveImage",
-}
-EDITOR_NODES = {
-    "LoadImage",
-    "LoadImageMask",
-    "VAEEncode",
-    "VAEEncodeForInpaint",
-    "ImagePadForOutpaint",
-    "ImageScale",
-    "ImageScaleBy",
-}
 
 _OPTIONS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
@@ -444,17 +425,6 @@ def build_qwen21_prompt(
         "images": image_ref, "filename_prefix": str(filename_prefix),
     }}
     return graph
-
-
-def _reference_inputs(graph: dict[str, Any], filenames: list[str], start_id: int = 20) -> tuple[dict[str, Any], list[Any]]:
-    inputs: dict[str, Any] = {}
-    refs: list[Any] = []
-    for index, filename in enumerate(filenames[:16], 1):
-        node_id = str(start_id + index - 1)
-        graph[node_id] = {"class_type": "LoadImage", "inputs": {"image": str(filename)}}
-        inputs[f"images.image_{index}"] = [node_id, 0]
-        refs.append([node_id, 0])
-    return inputs, refs
 
 
 def build_qwen21_edit_prompt(
