@@ -1,0 +1,25 @@
+{
+  "id": "wan22-t2v-omni",
+  "name": "Wan 2.2 text-to-video API",
+  "category": "video",
+  "maturity": "supported",
+  "recommended": true,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": [
+    "vLLM-Omni"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "Wan-AI/Wan2.2-T2V-A14B-Diffusers"
+  ],
+  "intents": [
+    "video_t2v"
+  ],
+  "handler": "native_omni",
+  "legacy_action": "--wan-t2v",
+  "summary": "Text-to-video service using the vLLM-Omni video API.",
+  "native_kind": "wan-t2v"
+}

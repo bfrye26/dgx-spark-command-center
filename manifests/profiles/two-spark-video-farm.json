@@ -1,0 +1,22 @@
+{
+  "id": "two-spark-video-farm",
+  "name": "Two-Spark Video Farm",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "assignments": [
+    {
+      "workload": "wan22-t2v-omni",
+      "notes": "Independent video worker"
+    },
+    {
+      "workload": "wan22-t2v-omni",
+      "notes": "Independent video worker"
+    }
+  ],
+  "guided_workloads": [
+    "wan22-t2v-omni"
+  ],
+  "notes": [
+    "Maximizes concurrent video throughput rather than pooling memory."
+  ]
+}

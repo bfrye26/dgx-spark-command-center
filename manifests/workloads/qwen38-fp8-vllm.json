@@ -1,0 +1,27 @@
+{
+  "schema_version": 4,
+  "id": "qwen38-fp8-vllm",
+  "name": "Qwen3.8-27B FP8",
+  "category": "llm",
+  "maturity": "candidate",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["vLLM"],
+  "interfaces": ["api"],
+  "models": ["Qwen/Qwen3.8-27B-FP8"],
+  "intents": ["chat", "coding", "vision"],
+  "capabilities": ["chat", "vision", "tools", "reasoning"],
+  "handler": "native_vllm",
+  "runtime": {
+    "image_key": "vllm_image",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 65536,
+    "gpu_memory_utilization": 0.70,
+    "max_num_seqs": 4,
+    "reasoning_parser": "qwen3",
+    "tool_call_parser": "qwen3_coder"
+  },
+  "summary": "Lower-memory FP8 variant of the native multimodal Qwen3.8 workload; validate throughput on each backend release."
+}

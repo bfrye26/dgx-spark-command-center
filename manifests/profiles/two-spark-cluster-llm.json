@@ -1,0 +1,22 @@
+{
+  "id": "two-spark-cluster-llm",
+  "name": "Two-Spark Distributed LLM",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "assignments": [
+    {
+      "workload": "qwen38-vllm-cluster",
+      "notes": "Ray head / TP=2"
+    },
+    {
+      "workload": "qwen38-vllm-cluster",
+      "notes": "Ray worker / TP=2"
+    }
+  ],
+  "guided_workloads": [
+    "qwen38-vllm-cluster"
+  ],
+  "notes": [
+    "Uses both Sparks for one distributed LLM."
+  ]
+}

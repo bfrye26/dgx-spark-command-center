@@ -1,0 +1,27 @@
+{
+  "schema_version": 4,
+  "id": "qwen3-8b-fast-vllm",
+  "name": "Qwen3 8B Fast Start",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": true,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["vLLM"],
+  "interfaces": ["api"],
+  "models": ["nvidia/Qwen3-8B-FP4"],
+  "intents": ["chat", "coding"],
+  "capabilities": ["chat", "tools", "reasoning"],
+  "handler": "native_vllm",
+  "runtime": {
+    "image_key": "vllm_image",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 32768,
+    "gpu_memory_utilization": 0.45,
+    "max_num_seqs": 8,
+    "reasoning_parser": "qwen3",
+    "tool_call_parser": "qwen3_coder"
+  },
+  "summary": "Small official FP4 preset for quick installation validation and responsive local chat."
+}

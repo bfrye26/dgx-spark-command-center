@@ -1,0 +1,23 @@
+{
+  "id": "two-spark-image-farm",
+  "name": "Two-Spark Image Farm",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "assignments": [
+    {
+      "workload": "qwen-image21-comfyui",
+      "notes": "Independent Qwen-Image-2.1 ComfyUI worker"
+    },
+    {
+      "workload": "qwen-image21-comfyui",
+      "notes": "Independent Qwen-Image-2.1 ComfyUI worker"
+    }
+  ],
+  "guided_workloads": [
+    "qwen-image21-comfyui"
+  ],
+  "notes": [
+    "Independent Qwen-Image-2.1 ComfyUI workers for concurrent generation/editing.",
+    "vLLM-Omni API is not used unless its installed runtime explicitly registers QwenImage21Pipeline."
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "qwen-image21-comfyui",
+  "name": "Qwen-Image-2.1 in ComfyUI",
+  "category": "image",
+  "maturity": "supported",
+  "recommended": true,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": [
+    "ComfyUI"
+  ],
+  "interfaces": [
+    "gui",
+    "api"
+  ],
+  "models": [
+    "Qwen/Qwen-Image-2.1"
+  ],
+  "intents": [
+    "image_generation",
+    "image_editing"
+  ],
+  "handler": "native_qwen_comfyui",
+  "playbook_path": "nvidia/playbook-comfyui",
+  "summary": "Qwen-Image-2.1 in ComfyUI with native dashboard/job-queue and OpenAI-style gateway adaptation.",
+  "capabilities": [
+    "image_generation",
+    "image_editing"
+  ]
+}

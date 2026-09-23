@@ -1,0 +1,25 @@
+{
+  "schema_version": 4,
+  "id": "llama33-70b-vllm",
+  "name": "Llama 3.3 70B Instruct NVFP4",
+  "category": "llm",
+  "maturity": "supported",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["vLLM"],
+  "interfaces": ["api"],
+  "models": ["nvidia/Llama-3.3-70B-Instruct-FP4"],
+  "intents": ["chat", "coding"],
+  "capabilities": ["chat", "tools"],
+  "handler": "native_vllm",
+  "runtime": {
+    "image_key": "vllm_image",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 32768,
+    "gpu_memory_utilization": 0.75,
+    "max_num_seqs": 2
+  },
+  "summary": "Mainstream Llama instruction model in an NVIDIA NVFP4 checkpoint."
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "id": "nim-official",
+  "name": "NVIDIA NIM inference recipe",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["NVIDIA NIM"],
+  "interfaces": ["api", "guided"],
+  "models": [],
+  "intents": ["chat", "enterprise_inference"],
+  "capabilities": ["chat"],
+  "handler": "playbook",
+  "playbook_path": "nvidia/nim-llm",
+  "summary": "Official NVIDIA NIM deployment guide. NGC authentication and model entitlements are completed in the guided recipe."
+}

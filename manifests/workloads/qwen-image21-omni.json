@@ -1,0 +1,29 @@
+{
+  "id": "qwen-image21-omni",
+  "name": "Qwen-Image-2.1 API",
+  "category": "image",
+  "maturity": "candidate",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": [
+    "vLLM-Omni"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "Qwen/Qwen-Image-2.1"
+  ],
+  "intents": [
+    "image_generation",
+    "image_editing"
+  ],
+  "handler": "native_omni",
+  "legacy_action": "--qwen-image",
+  "summary": "Qwen-Image-2.1 through vLLM-Omni only when the installed runtime explicitly registers QwenImage21Pipeline; otherwise use ComfyUI.",
+  "native_kind": "qwen-image",
+  "notes": [
+    "Command Center performs a runtime registry capability check before launch."
+  ]
+}

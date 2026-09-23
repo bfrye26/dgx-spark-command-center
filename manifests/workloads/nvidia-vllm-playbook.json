@@ -1,0 +1,24 @@
+{
+  "id": "nvidia-vllm-playbook",
+  "name": "NVIDIA vLLM playbook",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": false,
+  "min_sparks": 1,
+  "scales_out": true,
+  "backends": [
+    "vLLM"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [],
+  "intents": [
+    "chat",
+    "coding",
+    "large_llm"
+  ],
+  "handler": "playbook",
+  "playbook_path": "nvidia/vllm",
+  "summary": "Current NVIDIA-maintained vLLM recipes, including multi-Spark deployments."
+}

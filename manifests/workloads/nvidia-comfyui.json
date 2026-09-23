@@ -1,0 +1,25 @@
+{
+  "id": "nvidia-comfyui",
+  "name": "NVIDIA DGX Spark ComfyUI playbook",
+  "category": "creative",
+  "maturity": "official",
+  "recommended": true,
+  "min_sparks": 1,
+  "scales_out": true,
+  "backends": [
+    "ComfyUI"
+  ],
+  "interfaces": [
+    "gui"
+  ],
+  "models": [],
+  "intents": [
+    "image_generation",
+    "image_editing",
+    "video_t2v",
+    "video_i2v"
+  ],
+  "handler": "native_comfyui",
+  "playbook_path": "nvidia/playbook-comfyui",
+  "summary": "NVIDIA's official DGX Spark creative workflow foundation."
+}

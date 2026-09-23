@@ -1,0 +1,23 @@
+{
+  "id": "dgx-dashboard",
+  "name": "Built-in NVIDIA DGX Dashboard",
+  "category": "tools",
+  "maturity": "official",
+  "recommended": true,
+  "min_sparks": 1,
+  "scales_out": true,
+  "backends": [
+    "DGX Dashboard"
+  ],
+  "interfaces": [
+    "gui"
+  ],
+  "models": [],
+  "intents": [
+    "jupyter",
+    "monitoring"
+  ],
+  "handler": "playbook",
+  "playbook_path": "nvidia",
+  "summary": "Already included with DGX Spark; Command Center gives tunnel guidance instead of reinstalling it."
+}

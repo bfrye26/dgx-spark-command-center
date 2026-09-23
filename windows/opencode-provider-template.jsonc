@@ -1,0 +1,34 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "dgx/qwen38-27b",
+  "providers": {
+    "dgx": {
+      "name": "DGX Spark Cluster",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://SPARK1-IP:8000/v1",
+        "apiKey": "YOUR_VLLM_API_KEY"
+      },
+      "models": {
+        "qwen38-27b": {
+          "modelID": "Qwen/Qwen3.8-27B",
+          "name": "Qwen3.8-27B - 2x DGX Spark",
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"]
+          },
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "body": {
+            "chat_template_kwargs": {
+              "enable_thinking": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

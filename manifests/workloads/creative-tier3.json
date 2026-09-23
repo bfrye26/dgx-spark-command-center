@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "id": "creative-tier3",
+  "name": "Creative Tier 3 · Image and video lab",
+  "category": "creative",
+  "maturity": "supported",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["ComfyUI", "vLLM-Omni"],
+  "interfaces": ["web", "api", "guided"],
+  "models": ["Qwen/Qwen-Image-2.1", "Wan-AI/Wan2.2-T2V-A14B-Diffusers", "Wan-AI/Wan2.2-I2V-A14B-Diffusers"],
+  "intents": ["image_generation", "image_editing", "video_t2v", "video_i2v"],
+  "capabilities": ["image_generation", "image_editing", "video_t2v", "video_i2v"],
+  "handler": "playbook",
+  "playbook_path": "nvidia/playbook-comfyui",
+  "summary": "Full creative recipe for image plus video workflows. Large model downloads are selected explicitly during guided setup."
+}

@@ -1,0 +1,22 @@
+{
+  "id": "two-spark-large-llm",
+  "name": "Two-Spark Very Large LLM",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "assignments": [
+    {
+      "workload": "qwen3-235b-trtllm",
+      "notes": "TensorRT-LLM TP=2"
+    },
+    {
+      "workload": "qwen3-235b-trtllm",
+      "notes": "TensorRT-LLM TP=2"
+    }
+  ],
+  "guided_workloads": [
+    "qwen3-235b-trtllm"
+  ],
+  "notes": [
+    "For models that genuinely need both Sparks."
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "id": "sglang-official",
+  "name": "SGLang inference recipe",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["SGLang"],
+  "interfaces": ["api", "guided"],
+  "models": ["openai/gpt-oss-20b", "nvidia/Qwen3-8B-FP4"],
+  "intents": ["chat", "structured_output", "high_throughput"],
+  "capabilities": ["chat", "structured_output"],
+  "handler": "playbook",
+  "playbook_path": "nvidia/sglang",
+  "summary": "Official NVIDIA DGX Spark SGLang recipe. Command Center validates and opens the checked-out guide; runtime registration remains explicit."
+}

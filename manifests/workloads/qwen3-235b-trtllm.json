@@ -1,0 +1,24 @@
+{
+  "id": "qwen3-235b-trtllm",
+  "name": "Qwen3-235B-A22B FP4 across two Sparks",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": true,
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "backends": [
+    "TensorRT-LLM",
+    "MPI"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "nvidia/Qwen3-235B-A22B-FP4"
+  ],
+  "intents": [
+    "large_llm"
+  ],
+  "handler": "native_trtllm_cluster",
+  "summary": "Large FP4 model using NVIDIA's documented two-Spark TensorRT-LLM topology."
+}

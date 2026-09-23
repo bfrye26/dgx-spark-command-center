@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "id": "llamacpp-official",
+  "name": "llama.cpp CUDA recipe",
+  "category": "llm",
+  "maturity": "official",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["llama.cpp"],
+  "interfaces": ["api", "guided"],
+  "models": ["unsloth/Qwen3.6-35B-A3B-MTP-GGUF"],
+  "intents": ["chat", "gguf", "lightweight_serving"],
+  "capabilities": ["chat"],
+  "handler": "playbook",
+  "playbook_path": "nvidia/llama-cpp",
+  "summary": "Official CUDA/GB10 llama.cpp build and OpenAI-compatible server guide for GGUF models."
+}

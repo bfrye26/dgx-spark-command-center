@@ -1,0 +1,29 @@
+{
+  "id": "qwen38-vllm-cluster",
+  "name": "Qwen3.8-27B distributed vLLM",
+  "category": "llm",
+  "maturity": "verified",
+  "recommended": true,
+  "min_sparks": 2,
+  "scales_out": true,
+  "backends": [
+    "vLLM",
+    "Ray"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "Qwen/Qwen3.8-27B"
+  ],
+  "intents": [
+    "chat",
+    "coding",
+    "vision"
+  ],
+  "handler": "native_vllm_cluster",
+  "summary": "Known-good OpenAI-compatible distributed setup already validated on this two-Spark cluster.",
+  "notes": [
+    "Native V4 Ray/vLLM orchestration. No v2 compatibility backend is used."
+  ]
+}

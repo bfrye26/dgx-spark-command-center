@@ -1,0 +1,33 @@
+DGX Spark Command Center V5.2.1 - Release Checks
+
+PASS  Unit/regression suite: 97 tests
+PASS  Python compileall
+PASS  Shell syntax: install.sh, install-worker.sh, uninstall.sh, dgx-spark, pair-node.sh, upgrade
+PASS  JSON validation: 33 workload/profile/backend/release JSON files
+PASS  Dashboard JavaScript syntax (node --check)
+PASS  Dashboard duplicate static HTML IDs: none
+PASS  V5.2.1 package upgrade planning: migrations remain ordered through the V5.2.0 framework migration
+PASS  V5.1.1 -> V5.2.1 migration minimization regression
+PASS  Repair-mode migration replay regression
+PASS  Same-version package is a clean no-op unless --repair is requested
+PASS  Closed/non-interactive stdin never raises EOFError; unattended callers receive --yes guidance
+PASS  Upgrade plan detects installed version, worker count, target version, and migrations
+PASS  Rollback snapshot captures SQLite control-plane state with SQLite online backup API
+PASS  Dashboard /api/updates/plan route and upgrade preview UI
+PASS  Linux ./upgrade CLI modes packaged
+PASS  Windows upgrade-command-center.ps1 packaged
+PASS  Existing V5.1 monitoring, FLUX.2 Dev/Klein, Automation Engine 2.0, Events, Universal Workloads, gateway, V4 resource/workflow regressions retained
+
+V5.2 transactional upgrade path:
+- ./upgrade detects installed and package versions before changing files
+- direct downgrades are refused unless explicitly allowed
+- pre-upgrade snapshot includes app, config/secrets, systemd units, JSON state and control-plane SQLite DBs
+- package application, dependencies and migrations are version ordered
+- infrastructure reconciliation is migration-driven; repair mode replays applicable reconciliation migrations
+- worker Sparks retain app.previous until cluster verification completes
+- controller/worker rollback is attempted automatically on critical failure
+- successful rollback snapshots are retained and pruned by upgrades.keep_snapshots (default 3)
+- dashboard upgrades defer the controller service restart until the persistent operation result is written
+
+Hardware/runtime note:
+The release suite cannot emulate a real GB10, Docker/NVIDIA driver state, SSH/ConnectX links, systemd user session, or a live multi-Spark rollout. Run ./upgrade --check first and smoke-test V5.2.1 on the target controller/worker cluster.

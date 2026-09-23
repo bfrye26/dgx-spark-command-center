@@ -1,0 +1,25 @@
+{
+  "schema_version": 4,
+  "id": "nemotron-nano-omni-vllm",
+  "name": "Nemotron 3 Nano Omni Reasoning",
+  "category": "llm",
+  "maturity": "candidate",
+  "recommended": true,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["vLLM"],
+  "interfaces": ["api"],
+  "models": ["nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-NVFP4"],
+  "intents": ["chat", "vision", "large_llm"],
+  "capabilities": ["chat", "vision", "audio", "video", "reasoning"],
+  "handler": "native_vllm",
+  "runtime": {
+    "image_key": "vllm_image",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 32768,
+    "gpu_memory_utilization": 0.72,
+    "max_num_seqs": 2
+  },
+  "summary": "Multimodal reasoning preset for image, video, speech and text; gated until the selected vLLM image passes capability checks."
+}

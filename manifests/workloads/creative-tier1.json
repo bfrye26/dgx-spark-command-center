@@ -1,0 +1,18 @@
+{
+  "schema_version": 4,
+  "id": "creative-tier1",
+  "name": "Creative Tier 1 · Image essentials",
+  "category": "creative",
+  "maturity": "supported",
+  "recommended": true,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["ComfyUI"],
+  "interfaces": ["web", "guided"],
+  "models": ["Qwen/Qwen-Image-2.1"],
+  "intents": ["image_generation", "image_editing"],
+  "capabilities": ["image_generation", "image_editing"],
+  "handler": "playbook",
+  "playbook_path": "nvidia/playbook-comfyui",
+  "summary": "Smallest recommended creative footprint: the current NVIDIA ComfyUI recipe with one image model family."
+}

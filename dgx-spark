@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve the real application directory even when this launcher is invoked
+# through ~/.local/bin/dgx-spark -> .../app/dgx-spark.
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+  TARGET="$(readlink "$SOURCE")"
+  if [[ "$TARGET" != /* ]]; then
+    SOURCE="$DIR/$TARGET"
+  else
+    SOURCE="$TARGET"
+  fi
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+
+if [[ -x "$HOME/.local/share/dgx-spark-command-center/venv/bin/python" ]]; then
+  PY="$HOME/.local/share/dgx-spark-command-center/venv/bin/python"
+else
+  PY="${PYTHON:-python3}"
+fi
+
+export DGXCC_ROOT="$ROOT"
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m command_center "$@"

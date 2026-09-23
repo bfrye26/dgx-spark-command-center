@@ -1,0 +1,18 @@
+{
+  "id": "single-general",
+  "name": "Single Spark General AI",
+  "min_sparks": 1,
+  "exact_sparks": 1,
+  "assignments": [
+    {
+      "workload": "qwen38-vllm-single",
+      "notes": "General local LLM/API"
+    }
+  ],
+  "guided_workloads": [
+    "qwen38-vllm-single"
+  ],
+  "notes": [
+    "General-purpose baseline for one Spark."
+  ]
+}

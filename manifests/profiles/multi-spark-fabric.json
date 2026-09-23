@@ -1,0 +1,19 @@
+{
+  "id": "multi-spark-fabric",
+  "name": "3+ Spark Fabric / Balanced Cluster",
+  "min_sparks": 3,
+  "assignments": [
+    {
+      "workload": "qwen38-vllm-single",
+      "notes": "Controller LLM or TP=4 when exactly four compatible nodes"
+    },
+    {
+      "workload": "qwen-image21-omni",
+      "notes": "Independent creative worker(s) for 3-node balanced mode"
+    }
+  ],
+  "guided_workloads": [],
+  "notes": [
+    "V4 manages arbitrary paired workers. Three-node clusters default to a controller LLM plus independent creative workers; exactly four compatible Sparks can use native TP=4 vLLM."
+  ]
+}

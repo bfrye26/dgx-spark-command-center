@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+YES=0
+CHECK=0
+CONTROLLER_ONLY=0
+REPAIR=0
+ROLLBACK=0
+ALLOW_DOWNGRADE=0
+
+usage() {
+  cat <<'EOF'
+DGX Spark Command Center transactional upgrader
+
+Usage:
+  ./upgrade [--check] [--yes] [--controller-only] [--repair]
+  ./upgrade --rollback [--yes]
+
+Options:
+  --check              Show the detected upgrade plan and make no changes.
+  --yes, -y            Run without the confirmation prompt.
+  --controller-only    Do not update paired worker Sparks.
+  --repair             Reapply this release and reconcile current infrastructure.
+  --rollback           Restore the most recent retained pre-upgrade snapshot.
+  --allow-downgrade    Permit installing an older package version (advanced).
+  --help, -h           Show this help.
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --yes|-y) YES=1 ;;
+    --controller-only) CONTROLLER_ONLY=1 ;;
+    --repair) REPAIR=1 ;;
+    --rollback) ROLLBACK=1 ;;
+    --allow-downgrade) ALLOW_DOWNGRADE=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *) echo "Unknown upgrade option: $arg" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+export DGXCC_ROOT="$ROOT"
+
+if [[ $ROLLBACK -eq 1 ]]; then
+  python3 - "$YES" <<'PY'
+import json, sys
+from command_center.upgrade_engine import latest_snapshot, restore_snapshot
+snap = latest_snapshot()
+print("DGX Spark Command Center rollback")
+print(f"Snapshot: {snap}")
+if sys.argv[1] != "1":
+    if not sys.stdin.isatty():
+        print("Rollback requires confirmation, but this session is non-interactive. Re-run with --yes for unattended/SSH execution.", file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        answer = input("Restore this snapshot? [y/N]: ").strip().lower()
+    except EOFError:
+        print("Rollback confirmation input closed unexpectedly. Re-run with --yes for unattended/SSH execution.", file=sys.stderr)
+        raise SystemExit(2)
+    if answer not in {"y", "yes"}:
+        raise SystemExit("Rollback cancelled.")
+print(json.dumps(restore_snapshot(snap), indent=2))
+PY
+  exit 0
+fi
+
+python3 - "$ROOT" "$CHECK" "$YES" "$CONTROLLER_ONLY" "$REPAIR" "$ALLOW_DOWNGRADE" <<'PY'
+import json, sys
+from pathlib import Path
+from command_center.upgrade_engine import plan_upgrade, preflight, run_upgrade
+root = Path(sys.argv[1])
+check, yes, controller_only, repair, allow_downgrade = [x == "1" for x in sys.argv[2:]]
+plan = plan_upgrade(root, controller_only=controller_only, repair=repair, allow_downgrade=allow_downgrade)
+print("DGX Spark Command Center Upgrade")
+print()
+print(f"Installed version: {plan['installed_version'] or 'not installed'}")
+print(f"Package version:   {plan['package_version']}")
+print(f"Cluster nodes:     {plan['cluster_nodes']}")
+print(f"Workers:           {plan['workers']}")
+mode = "fresh install detected" if plan["status"] == "fresh-install" else "repair" if repair else "already current" if plan["status"] == "same-version" else "controller only" if controller_only else "cluster upgrade"
+print(f"Mode:              {mode}")
+if plan["status"] == "fresh-install":
+    print("Note: ./upgrade is for existing installations; use ./install.sh for the first install.")
+print()
+if plan['migrations']:
+    print("Required migrations:")
+    for m in plan['migrations']:
+        print(f"  - {m['id']}: {m['description']}")
+else:
+    print("Required migrations: none")
+print()
+print("Upgrade actions:")
+for action in plan['actions']:
+    print(f"  ✓ {action}")
+if plan["status"] not in {"same-version", "fresh-install"}:
+    print("  ✓ Preserve AI model data and workload containers")
+print()
+if check:
+    print("CHECK ONLY: no files were changed.")
+    raise SystemExit(0)
+if plan["status"] == "same-version" and not repair:
+    print(f"Already up to date: {plan['package_version']}. No changes were made.")
+    print("Use ./upgrade --repair if you want to reapply this release and reconcile managed infrastructure.")
+    raise SystemExit(0)
+if plan["status"] == "fresh-install":
+    print("No changes were made. Run ./install.sh for the first Command Center installation.", file=sys.stderr)
+    raise SystemExit(2)
+if not yes:
+    if not sys.stdin.isatty():
+        print("Upgrade requires confirmation, but this session is non-interactive. Re-run with --yes for unattended/SSH execution, or --check to preview only.", file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        answer = input("Continue? [Y/n]: ").strip().lower()
+    except EOFError:
+        print("Upgrade confirmation input closed unexpectedly. Re-run with --yes for unattended/SSH execution, or --check to preview only.", file=sys.stderr)
+        raise SystemExit(2)
+    if answer in {"n", "no"}:
+        raise SystemExit("Upgrade cancelled.")
+preflight(root, plan)
+result = run_upgrade(root, controller_only=controller_only, repair=repair, allow_downgrade=allow_downgrade, skip_preflight=True)
+print(json.dumps(result, indent=2))
+PY

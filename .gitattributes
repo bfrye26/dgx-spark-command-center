@@ -1,0 +1,9 @@
+* text=auto
+
+# These are executed on Linux; they must stay LF even when committed from Windows.
+*.sh text eol=lf
+*.py text eol=lf
+dgx-spark text eol=lf
+upgrade text eol=lf
+
+*.zip binary

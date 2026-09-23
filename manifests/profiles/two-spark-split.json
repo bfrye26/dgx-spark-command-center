@@ -1,0 +1,23 @@
+{
+  "id": "two-spark-split",
+  "name": "Two-Spark Split AI Workstation",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "assignments": [
+    {
+      "workload": "qwen38-vllm-single",
+      "notes": "LLM/API"
+    },
+    {
+      "workload": "nvidia-comfyui",
+      "notes": "Creative worker"
+    }
+  ],
+  "guided_workloads": [
+    "qwen38-vllm-single",
+    "nvidia-comfyui"
+  ],
+  "notes": [
+    "Keeps a coding/chat LLM available while the second Spark handles creative jobs."
+  ]
+}

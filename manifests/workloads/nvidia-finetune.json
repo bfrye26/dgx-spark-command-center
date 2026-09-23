@@ -1,0 +1,22 @@
+{
+  "id": "nvidia-finetune",
+  "name": "NVIDIA DGX Spark fine-tuning playbooks",
+  "category": "training",
+  "maturity": "official",
+  "recommended": true,
+  "min_sparks": 1,
+  "scales_out": true,
+  "backends": [
+    "PyTorch"
+  ],
+  "interfaces": [
+    "cli"
+  ],
+  "models": [],
+  "intents": [
+    "finetune_llm"
+  ],
+  "handler": "playbook",
+  "playbook_path": "nvidia",
+  "summary": "Installs the current NVIDIA Spark playbook collection for guided fine-tuning workflows."
+}

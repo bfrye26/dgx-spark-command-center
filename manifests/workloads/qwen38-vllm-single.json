@@ -1,0 +1,26 @@
+{
+  "id": "qwen38-vllm-single",
+  "name": "Qwen3.8-27B standalone vLLM",
+  "category": "llm",
+  "maturity": "verified",
+  "recommended": true,
+  "min_sparks": 1,
+  "scales_out": true,
+  "backends": [
+    "vLLM"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "Qwen/Qwen3.8-27B"
+  ],
+  "intents": [
+    "chat",
+    "coding",
+    "vision"
+  ],
+  "handler": "native_qwen_single",
+  "legacy_action": "--single-vllm",
+  "summary": "Runs Qwen3.8-27B on one Spark and leaves other nodes available for other work."
+}

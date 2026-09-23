@@ -1,0 +1,25 @@
+{
+  "schema_version": 4,
+  "id": "gpt-oss-20b-vllm",
+  "name": "GPT-OSS 20B MXFP4",
+  "category": "llm",
+  "maturity": "candidate",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": ["vLLM"],
+  "interfaces": ["api"],
+  "models": ["openai/gpt-oss-20b"],
+  "intents": ["chat", "coding"],
+  "capabilities": ["chat", "tools", "reasoning"],
+  "handler": "native_vllm",
+  "runtime": {
+    "image_key": "vllm_image",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 32768,
+    "gpu_memory_utilization": 0.60,
+    "max_num_seqs": 4
+  },
+  "summary": "Compact MXFP4 reasoning model for fast local validation and lower-latency jobs."
+}
