@@ -59,7 +59,7 @@ EOF
 # The recipes call plain 'ssh WORKER'. A host entry gives that name the key and
 # the link address, without touching anything else in the user's SSH setup.
 load_pair() {
-    [ -f "$PAIR_CONF/config" ] || die "The two Sparks are not linked yet." "Run in a terminal: $(readlink -f "$0") setup"
+    [ -f "$PAIR_CONF/config" ] || die "This needs its one-time setup first." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup"
     # shellcheck source=/dev/null
     . "$PAIR_CONF/config"
     KEY=${QWEN_SPARK_KEY:-$KEY}
@@ -80,7 +80,7 @@ EOF
         { printf '%s\n' "$inc"; cat "$c" 2>/dev/null || true; } >"$c.mia-pair"
         chmod 600 "$c.mia-pair"; mv "$c.mia-pair" "$c"
     fi
-    ssh -o BatchMode=yes spark-pair true || die "The other Spark does not answer on the link." "Run in a terminal: $(readlink -f "$0") setup"
+    ssh -o BatchMode=yes spark-pair true || die "The other Spark does not answer on the link." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup"
 }
 
 recipe_env() {

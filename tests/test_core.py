@@ -32,7 +32,7 @@ from command_center.connections import build_connection_info
 
 class ReleaseTests(unittest.TestCase):
     def test_version_is_consistent(self):
-        self.assertEqual("5.2.2", __version__)
+        self.assertEqual("5.3.0", __version__)
         self.assertEqual(__version__, (ROOT / "VERSION").read_text(encoding="utf-8").strip())
 
     def test_catalog_is_valid_and_references_resolve(self):
@@ -1394,7 +1394,7 @@ class V52UpgradeFrameworkTests(unittest.TestCase):
             with mock.patch.object(upgrade_engine, "APP", app), mock.patch.object(upgrade_engine, "CONFIG_DIR", cfgdir):
                 plan = upgrade_engine.plan_upgrade(ROOT)
             self.assertEqual("5.1.1", plan["installed_version"])
-            self.assertEqual("5.2.2", plan["package_version"])
+            self.assertEqual("5.3.0", plan["package_version"])
             self.assertEqual(1, plan["workers"])
             self.assertEqual(["5.2.0-upgrade-framework"], [m["id"] for m in plan["migrations"]])
 
@@ -1404,7 +1404,7 @@ class V52UpgradeFrameworkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             app = base / "app"; app.mkdir()
-            (app / "VERSION").write_text("5.2.2\n", encoding="utf-8")
+            (app / "VERSION").write_text("5.3.0\n", encoding="utf-8")
             cfgdir = base / "config"; cfgdir.mkdir()
             (cfgdir / "config.json").write_text(json.dumps({"cluster":{"nodes":[
                 {"name":"controller","local":True,"role":"controller"},
@@ -1422,7 +1422,7 @@ class V52UpgradeFrameworkTests(unittest.TestCase):
             home = Path(tmp)
             app = home / ".local" / "share" / "dgx-spark-command-center" / "app"
             app.mkdir(parents=True)
-            (app / "VERSION").write_text("5.2.2\n", encoding="utf-8")
+            (app / "VERSION").write_text("5.3.0\n", encoding="utf-8")
             cfg = home / ".config" / "dgx-spark-command-center"
             cfg.mkdir(parents=True)
             (cfg / "config.json").write_text(json.dumps({"cluster":{"nodes":[{"name":"controller","local":True,"role":"controller"}]}}), encoding="utf-8")
@@ -1435,7 +1435,7 @@ class V52UpgradeFrameworkTests(unittest.TestCase):
             )
             self.assertEqual(0, proc.returncode, proc.stderr)
             self.assertIn("Mode:              already current", proc.stdout)
-            self.assertIn("Already up to date: 5.2.2", proc.stdout)
+            self.assertIn("Already up to date: 5.3.0", proc.stdout)
             self.assertNotIn("Update 1 worker", proc.stdout)
             self.assertNotIn("Traceback", proc.stdout + proc.stderr)
             self.assertNotIn("EOFError", proc.stdout + proc.stderr)

@@ -11,8 +11,8 @@ V5.2 separates **first installation** from **upgrades**.
 Extract the release without replacing the installed application manually:
 
 ```bash
-unzip -o dgx-spark-command-center-v5.2.2.zip
-cd dgx-spark-command-center-v5.2.2
+unzip -o dgx-spark-command-center-v5.3.0.zip
+cd dgx-spark-command-center-v5.3.0
 ./upgrade --check
 ./upgrade
 ```
@@ -57,7 +57,7 @@ From the extracted V5.2 package on Windows:
 
 ```powershell
 .\windows\upgrade-command-center.ps1 `
-  -Package .\dgx-spark-command-center-v5.2.2.zip `
+  -Package .\dgx-spark-command-center-v5.3.0.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME
 ```
@@ -66,7 +66,7 @@ Preview without changing the cluster:
 
 ```powershell
 .\windows\upgrade-command-center.ps1 `
-  -Package .\dgx-spark-command-center-v5.2.2.zip `
+  -Package .\dgx-spark-command-center-v5.3.0.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME `
   -Check
@@ -76,7 +76,7 @@ Controller-only upgrade:
 
 ```powershell
 .\windows\upgrade-command-center.ps1 `
-  -Package .\dgx-spark-command-center-v5.2.2.zip `
+  -Package .\dgx-spark-command-center-v5.3.0.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME `
   -ControllerOnly

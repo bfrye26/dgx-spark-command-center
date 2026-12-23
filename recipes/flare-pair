@@ -79,7 +79,7 @@ EOF
 # ---------------------------------------------------------------- both machines
 
 load_pair() {
-    [ -f "$PAIR_CONF/config" ] || die "The two Sparks are not linked yet." "Run in a terminal: flare-pair setup MODEL"
+    [ -f "$PAIR_CONF/config" ] || die "This needs its one-time setup first." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup ${args[0]:-MODEL}"
     # shellcheck source=/dev/null
     . "$PAIR_CONF/config"
     KEY=${QWEN_SPARK_KEY:-$KEY}
@@ -135,7 +135,7 @@ review_publisher() {
     step "Publisher"
     if [ -f "$CONF/accepted-$KEY_ID" ]; then ok "$PUBLISHER, accepted before"; return 0; fi
     [ -t 0 ] || die "The publisher of this package has not been reviewed yet, which needs a person." \
-        "Run in a terminal on this Spark: $(readlink -f "$0") setup $1"
+        "Run in a terminal on this Spark: bash $(readlink -f "$0") setup $1"
     info "$TITLE comes as a prepared package from a third party."
     info "It contains GPU programs that will run on your Sparks, not only weights."
     info ""
@@ -221,7 +221,7 @@ stop_units() {
 
 cmd_start() {
     model "$1"
-    [ -f "$CONF/ready-$1" ] || die "$1 is not set up yet." "Run in a terminal: $(readlink -f "$0") setup $1"
+    [ -f "$CONF/ready-$1" ] || die "$1 is not set up yet." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup $1"
     step "Starting $TITLE"
     local n mem t0=$SECONDS
     stop_units

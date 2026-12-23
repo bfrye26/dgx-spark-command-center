@@ -1,4 +1,4 @@
-# Unreleased
+# 5.3.0
 
 - Added Qwen4-35B-A3B FP8 and Meta Muse Glimmer 1.5 30B NVFP4 as one-Spark workloads, and Qwen3.8-Flash-Next split over two Sparks.
 - Added Muse Glimmer 1.5 on TensorFold through the new `script_recipe` handler, which runs a pinned one-Spark recipe from its own repository.
@@ -8,6 +8,7 @@
 - Profiles with `"automatic": true` deploy from their manifest alone, without a mapping in code.
 - Added sparkDash 2.95.0 as a managed telemetry service. Command Center registers every Spark in it, and updates roles and LLM ports after each deployment.
 - The gateway keeps each chat conversation on one worker, so replicated models reuse their prompt cache.
+- Pair recipes that still need their one-time setup now say exactly which command to run.
 - Model discovery searches for current families, and estimates size in bytes from the tensor types instead of reading a parameter count as bytes.
 
 # 5.2.2
