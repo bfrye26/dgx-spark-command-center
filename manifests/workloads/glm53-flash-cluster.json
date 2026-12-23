@@ -1,0 +1,49 @@
+{
+  "id": "glm53-flash-cluster",
+  "name": "GLM 5.3 Flash across two Sparks",
+  "category": "llm",
+  "maturity": "candidate",
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "cluster_max_sparks": 2,
+  "interfaces": [
+    "api"
+  ],
+  "intents": [
+    "coding",
+    "chat",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "recipe_cluster",
+  "recommended": false,
+  "backends": [
+    "TensorFold",
+    "RoCE"
+  ],
+  "models": [
+    "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold"
+  ],
+  "recipe": {
+    "script": "mia-pair",
+    "install": [
+      "start",
+      "glm"
+    ],
+    "port": 8000,
+    "served_model": "GLM-5.3-Flash",
+    "containers": [
+      "glm53-spark"
+    ]
+  },
+  "summary": "MiaAI-Lab's two-Spark recipe for GLM 5.3 Flash, up to 1M context.",
+  "notes": [
+    "The first start needs about 220 GB of free disk on each Spark.",
+    "Uses the model's own drafter. The faster DFlash2 one is licensed for non-commercial use only."
+  ]
+}

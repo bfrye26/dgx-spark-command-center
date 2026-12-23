@@ -1,3 +1,15 @@
+# Unreleased
+
+- Added Qwen4-35B-A3B FP8 and Meta Muse Glimmer 1.5 30B NVFP4 as one-Spark workloads, and Qwen3.8-Flash-Next split over two Sparks.
+- Added Muse Glimmer 1.5 on TensorFold through the new `script_recipe` handler, which runs a pinned one-Spark recipe from its own repository.
+- Added Qwen4-35B-A3B and Muse Glimmer 1.5 split over two Sparks on NVIDIA Hyperflare, and DeepSeek V4.1 Flash 1214 and GLM 5.3 Flash through MiaAI-Lab's two-Spark recipes, each with a profile.
+- Added five more two-Spark profiles: Flagship Coder, Qwen 4 Agent Farm, Qwen 4 + Muse Glimmer, Muse Glimmer Farm, and vLLM against TensorFold.
+- Added the `recipe_cluster` handler, which drives a bundled two-Spark recipe (`recipes/`) through install, start, stop, restart and remove.
+- Profiles with `"automatic": true` deploy from their manifest alone, without a mapping in code.
+- Added sparkDash 2.95.0 as a managed telemetry service. Command Center registers every Spark in it, and updates roles and LLM ports after each deployment.
+- The gateway keeps each chat conversation on one worker, so replicated models reuse their prompt cache.
+- Model discovery searches for current families, and estimates size in bytes from the tensor types instead of reading a parameter count as bytes.
+
 # 5.2.2
 
 - Maintenance release: no runtime behavior changes; the V5.2.1 feature set and upgrade engine are unchanged.

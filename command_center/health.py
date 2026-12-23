@@ -84,10 +84,11 @@ def scan(cfg=None, registry=None):
                 findings.append(Finding("warning", key, "missing_node", f"Recorded node {item.get('node')} is no longer configured.", "reconcile"))
                 continue
             ex = Executor(node)
-            p = ex.command(
-                f"docker inspect -f '{{{{.State.Status}}}}' {shlex.quote(item['name'])} 2>/dev/null || true",
-                timeout=15,
-            )
+            if item.get("unit"):
+                probe = f"systemctl --user is-active -q {shlex.quote(item['name'])} && echo running || echo stopped"
+            else:
+                probe = f"docker inspect -f '{{{{.State.Status}}}}' {shlex.quote(item['name'])} 2>/dev/null || true"
+            p = ex.command(probe, timeout=15)
             state = p.stdout.strip()
             if not state:
                 findings.append(Finding("warning", key, "missing_container", f"{item['name']} is recorded but missing on {node.name}.", "reinstall-workload"))

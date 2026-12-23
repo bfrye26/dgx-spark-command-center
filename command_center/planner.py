@@ -20,6 +20,13 @@ MODEL_ESTIMATES = {
     "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4": {"disk_gb": 82, "ram_gb": 112, "sparks": 1},
     "nvidia/Llama-3.3-70B-Instruct-FP4": {"disk_gb": 48, "ram_gb": 72, "sparks": 1},
     "openai/gpt-oss-20b": {"disk_gb": 18, "ram_gb": 32, "sparks": 1},
+    "Qwen/Qwen4-35B-A3B-FP8": {"disk_gb": 61, "ram_gb": 112, "sparks": 1},
+    "meta-models/Muse-Glimmer-1.5-30B-NVFP4": {"disk_gb": 20, "ram_gb": 86, "sparks": 1},
+    "nvidia/Qwen3.8-Flash-Next-NVFP4": {"disk_gb": 232, "ram_gb": 200, "sparks": 2},
+    "aliasocracy/Qwen4-35B-A3B-NVFP4-Hybrid-Flare-GB10-TP2": {"disk_gb": 50, "ram_gb": 180, "sparks": 2},
+    "sparkarena/Muse-Glimmer-1.5-30B-NVFP4-DFlash2-Vision-1M-FLARE": {"disk_gb": 25, "ram_gb": 128, "sparks": 2},
+    "Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw": {"disk_gb": 520, "ram_gb": 220, "sparks": 2},
+    "Mia-AiLab/GLM-5.3-Flash-EXL3-4bpw-TensorFold": {"disk_gb": 195, "ram_gb": 220, "sparks": 2},
     "nvidia/Qwen3-8B-FP4": {"disk_gb": 10, "ram_gb": 20, "sparks": 1},
 }
 

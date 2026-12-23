@@ -1,0 +1,23 @@
+{
+  "id": "two-spark-qwen4-farm",
+  "name": "Two-Spark Qwen 4 Agent Farm",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "workload": "qwen4-35b-vllm",
+      "notes": "Independent Qwen 4 worker"
+    },
+    {
+      "workload": "qwen4-35b-vllm",
+      "notes": "Independent Qwen 4 worker"
+    }
+  ],
+  "guided_workloads": [
+    "qwen4-35b-vllm"
+  ],
+  "notes": [
+    "For several agents at once. The gateway keeps each conversation on one Spark, so its prompt cache is reused."
+  ]
+}

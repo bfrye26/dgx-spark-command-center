@@ -1,0 +1,52 @@
+{
+  "id": "qwen4-35b-vllm",
+  "name": "Qwen4-35B-A3B FP8",
+  "maturity": "candidate",
+  "recommended": true,
+  "category": "llm",
+  "interfaces": [
+    "api"
+  ],
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": [
+    "vLLM"
+  ],
+  "handler": "native_vllm",
+  "models": [
+    "Qwen/Qwen4-35B-A3B-FP8"
+  ],
+  "intents": [
+    "chat",
+    "coding",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "runtime": {
+    "image_key": "vllm_qwen4_image",
+    "entrypoint": "vllm",
+    "container": "dgx-vllm-single",
+    "port": 8000,
+    "max_model_len": 262144,
+    "gpu_memory_utilization": 0.75,
+    "max_num_seqs": 16,
+    "reasoning_parser": "qwen4",
+    "tool_call_parser": "qwen4",
+    "args": [
+      "--kv-cache-dtype",
+      "fp8",
+      "--speculative-config",
+      "{\"method\":\"mtp\",\"num_speculative_tokens\":3,\"index_share_for_mtp_iteration\":true}"
+    ]
+  },
+  "summary": "First open-weight Qwen 4. Fast MoE for coding agents on one Spark; run one per Spark for throughput.",
+  "notes": [
+    "Flags follow the vLLM recipe; not yet measured by this project on a Spark.",
+    "About 20 GB of n-gram embeddings stay in host memory on top of the vLLM allocation."
+  ]
+}

@@ -1,0 +1,351 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# flare-pair: Qwen 4 or Muse Glimmer 1.5 split over two DGX Sparks, on NVIDIA
+# Hyperflare (Flare). One prepared model, one half per Spark, joined by RDMA.
+#
+# Run it on the head Spark, next to the qwen-spark script, which sets up SSH and
+# the link. The packages are made by third parties: see 'publisher' below.
+set -Eeuo pipefail
+
+FLARE_VERSION=0.7.8
+# The arm64 executable in NVIDIA's v0.7.8 release.
+FLARE_SHA256=b3239f29d8dc6bf46d030edd9c2c7bb0498e88a95c2f7f85655734a14e91bb56
+FLARE_URL=https://github.com/NVIDIA/hyperflare-inference/releases/download/v$FLARE_VERSION/flare-linux-arm64.tgz
+
+MODELS="qwen4 muse qwen4-one muse-one"
+model() {
+    REVISION=() RANKS=2 KV=() SHARED=()
+    case $1 in
+        qwen4)
+            TITLE="Qwen4-35B-A3B, both Sparks" SERVED=qwen4-35b-a3b GB=50 LIMIT=90G DISK=100G
+            REPO=aliasocracy/Qwen4-35B-A3B-NVFP4-Hybrid-Flare-GB10-TP2
+            PUBLISHER=aliasocracy KEY_ID=dc259b77079e483dca2e23214648330e383bfa25c159d0c57763b3189f4b52b2 ;;
+        qwen4-one)
+            TITLE="Qwen4-35B-A3B, this Spark only" SERVED=qwen4-35b-a3b GB=45 LIMIT=90G DISK=100G RANKS=1
+            REPO=JMNI-Labs/Qwen4-35B-A3B-FLARE REVISION=(--revision gb10-tp1)
+            PUBLISHER=JMNI-Labs KEY_ID=db3c7645da6e0e04b4ca6dcc031286f476827d15d58b461d6db522f966f2d44d ;;
+        muse | muse-one)
+            TITLE="Muse Glimmer 1.5 30B, both Sparks" SERVED=muse-glimmer-1.5 GB=25 LIMIT=64G DISK=4G
+            [ "$1" = muse ] || { TITLE="Muse Glimmer 1.5 30B, this Spark only" RANKS=1 LIMIT=96G; }
+            REPO=sparkarena/Muse-Glimmer-1.5-30B-NVFP4-DFlash2-Vision-1M-FLARE
+            REVISION=(--revision gb10 --filename model.safetensors) KV=(--kv-cache-limit 4194304)
+            PUBLISHER=sparkarena KEY_ID=4fbe91b9cfd72842226cacc65bf577f5dd8d5381361cccb8a296cdbbb1715ce2 ;;
+        *) die "Unknown model: $1" "Choose one of: $MODELS" ;;
+    esac
+    # Every rank needs the same memory and cache settings.
+    SHARED=(--memory-limit "$LIMIT" "${KV[@]}" --prefix-cache-memory 0G
+            --prefix-cache-disk "@HOME@/.cache/flare/prefix-$1" --prefix-cache-disk-limit "$DISK")
+}
+
+CONF=$HOME/.config/flare-pair
+PAIR_CONF=$HOME/.config/qwen-spark
+BIN=.local/share/flare-pair/$FLARE_VERSION/flare     # under each home
+UNIT=flare-pair.service
+PORT=8000
+RDZV=29800
+START_TIMEOUT=${FLARE_PAIR_START_TIMEOUT:-1200}
+ASSUME_YES=0
+WORKER_ARG=()
+
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; else B='' G='' Y='' R='' N=''; fi
+step() { printf '\n%s== %s%s\n' "$B" "$*" "$N"; }
+ok()   { printf '%s  ok%s  %s\n' "$G" "$N" "$*"; }
+info() { printf '      %s\n' "$*"; }
+warn() { printf '%swarn%s  %s\n' "$Y" "$N" "$*" >&2; }
+die()  { printf '\n%sSTOP%s  %s\n' "$R" "$N" "$1" >&2; shift; [ $# -eq 0 ] || printf '      %s\n' "$@" >&2; exit 1; }
+trap '[ "$BASH_SUBSHELL" != 0 ] || printf "\n%sSTOP%s  Unexpected failure at line %s: %s\n" "$R" "$N" "$LINENO" "${BASH_COMMAND%%$'"'\\n'"'*}" >&2' ERR
+
+usage() {
+    cat <<EOF
+Usage: flare-pair COMMAND [MODEL]        (on the head Spark)
+
+  setup MODEL    Install Flare on both Sparks, review the package's publisher,
+                 download it. Run once per model, in a terminal.
+  start MODEL    Serve it on port $PORT (replaces the other flare-pair model).
+  stop | restart | status | test
+  logs [worker]  Follow the head's log, or the worker's.
+
+Models:
+  qwen4          Qwen4-35B-A3B split over both Sparks
+  muse           Meta Muse Glimmer 1.5 30B split over both Sparks
+  qwen4-one      Qwen 4 on this Spark only, when the other is busy
+  muse-one       Muse Glimmer on this Spark only
+
+Options: --worker [USER@]HOST (setup), --yes (never skips the publisher review)
+EOF
+}
+
+# ---------------------------------------------------------------- both machines
+
+load_pair() {
+    [ -f "$PAIR_CONF/config" ] || die "The two Sparks are not linked yet." "Run in a terminal: flare-pair setup MODEL"
+    # shellcheck source=/dev/null
+    . "$PAIR_CONF/config"
+    KEY=${QWEN_SPARK_KEY:-$KEY}
+    SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o BatchMode=yes
+         -o HostKeyAlias=qwen-spark-worker -o StrictHostKeyChecking=accept-new
+         -o "UserKnownHostsFile=$PAIR_CONF/known_hosts" -o LogLevel=ERROR)
+}
+W() { "${SSH[@]}" "$WORKER" "$(printf '%q ' "$@")"; }
+Wsh() { "${SSH[@]}" "$WORKER" "bash -s" <<<"$1"; }
+# User services need this on a session without a desktop login.
+UENV='export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)};'
+on() { if [ "$1" = head ]; then bash -c "$UENV $2"; else Wsh "$UENV $2"; fi; }
+
+# The rank's command line, with @HOME@ for the machine it will run on.
+rank_args() {
+    local common=("${SHARED[@]}")
+    if [ "$RANKS" = 1 ]; then
+        printf '%s\n' run "$REPO" "${REVISION[@]}" --tensor-parallel 1 "${common[@]}" \
+            --host 0.0.0.0 --port $PORT --no-advertise --served-model-name "$SERVED" --api-key-file "@HOME@/.config/flare-pair/api.key"
+    elif [ "$1" = 0 ]; then
+        printf '%s\n' run "$REPO" "${REVISION[@]}" --tensor-parallel 2 --rank 0 --rendezvous "$HEAD_LINK_IP:$RDZV" "${common[@]}" \
+            --host 0.0.0.0 --port $PORT --no-advertise --served-model-name "$SERVED" --api-key-file "@HOME@/.config/flare-pair/api.key"
+    else
+        printf '%s\n' run --rank 1 --rendezvous "$HEAD_LINK_IP:$RDZV" "${common[@]}"
+    fi
+}
+
+install_flare() {
+    step "Flare $FLARE_VERSION on both Sparks"
+    local n t
+    if [ "$(sha256sum "$HOME/$BIN" 2>/dev/null | cut -d' ' -f1)" != $FLARE_SHA256 ]; then
+        t=$(mktemp -d)
+        curl -fL --retry 4 -sS -o "$t/flare.tgz" "$FLARE_URL" || die "Could not download Flare from NVIDIA's GitHub release."
+        tar -xzf "$t/flare.tgz" -C "$t" flare/flare
+        [ "$(sha256sum "$t/flare/flare" | cut -d' ' -f1)" = $FLARE_SHA256 ] ||
+            die "The downloaded Flare does not match its expected checksum. It was not installed."
+        install -D -m 755 "$t/flare/flare" "$HOME/$BIN"
+        rm -f "$t/flare.tgz" "$t/flare/flare"; rmdir "$t/flare" "$t"
+    fi
+    if [ "$RANKS" = 2 ] && [ "$(Wsh "sha256sum ~/$BIN 2>/dev/null" | cut -d' ' -f1)" != $FLARE_SHA256 ]; then
+        W mkdir -p "$(dirname "$BIN")"
+        W bash -c "cat >$BIN.part && chmod 755 $BIN.part && mv $BIN.part $BIN" <"$HOME/$BIN"
+    fi
+    for n in head worker; do
+        [[ $n = head || $RANKS = 2 ]] || continue
+        if on $n "~/$BIN doctor" >"$CONF/doctor-$n.log" 2>&1; then ok "$n: flare doctor passes"
+        else warn "$n: 'flare doctor' reports a problem. See $CONF/doctor-$n.log"; fi
+    done
+}
+
+# Whose code this is, and a person's agreement to run it. Never skipped by --yes.
+review_publisher() {
+    step "Publisher"
+    if [ -f "$CONF/accepted-$KEY_ID" ]; then ok "$PUBLISHER, accepted before"; return 0; fi
+    [ -t 0 ] || die "The publisher of this package has not been reviewed yet, which needs a person." \
+        "Run in a terminal on this Spark: $(readlink -f "$0") setup $1"
+    info "$TITLE comes as a prepared package from a third party."
+    info "It contains GPU programs that will run on your Sparks, not only weights."
+    info ""
+    info "Package      https://huggingface.co/$REPO"
+    info "Publisher    $PUBLISHER"
+    info "Signing key  $KEY_ID"
+    info "License      see the package's page"
+    info ""
+    local a; read -rp "      Type the publisher's name to trust this key on both Sparks: " a
+    [ "$a" = "$PUBLISHER" ] || die "Not accepted. Nothing was downloaded."
+    REVIEWED=1
+}
+
+download() {
+    step "Downloading and checking the package (about $GB GB)"
+    local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)
+    [ "$free" -ge $((GB + 10)) ] || die "Only $free GB of disk free here; $((GB + 10)) GB is needed."
+    local profile=publisher-$KEY_ID.json trust=() a0 a1 q pid=
+    curl -fsSL --retry 4 -o "$CONF/$profile" "https://huggingface.co/$REPO/resolve/main/publisher.json" ||
+        die "Could not fetch the publisher's public key from Hugging Face."
+    trust=(--publisher-keys "@HOME@/.config/flare-pair/$profile")
+    [ -z "${REVIEWED:-}" ] || trust+=(--dangerously-approve-key "$KEY_ID" --dangerously-accept-publisher "$PUBLISHER")
+    mapfile -t a0 < <(rank_args 0; printf '%s\n' "${trust[@]}")
+    if [ "$RANKS" = 1 ]; then
+        # One Spark: 'plan' downloads nothing, so fetch here and let start verify.
+        "$HOME/$BIN" download "$REPO" "${REVISION[@]}" || die "The download failed. Run this again to resume it."
+        printf '%s\n' "${trust[@]}" >"$CONF/first-start-$PUBLISHER"
+        return 0
+    fi
+    W mkdir -p .config/flare-pair
+    W bash -c "cat >.config/flare-pair/$profile" <"$CONF/$profile"
+    mapfile -t a1 < <(rank_args 1; printf '%s\n' "${trust[@]}")
+    q=$(printf '%q ' "${a1[@]}"); q=${q//@HOME@/\$HOME}
+    # The worker waits up to half an hour for the head; a long download may outlast that.
+    on worker "for i in 1 2 3 4 5 6; do ~/$BIN $q && exit 0; sleep 5; done; exit 1" >"$CONF/stage-worker.log" 2>&1 & pid=$!
+    if ! "$HOME/$BIN" "${a0[@]//@HOME@/$HOME}" --stage-only; then
+        kill $pid 2>/dev/null || true
+        die "Preparing the package failed." "Run this again to resume it. The worker's side: $CONF/stage-worker.log"
+    fi
+    wait $pid || die "The worker did not accept its half:" "$(tail -5 "$CONF/stage-worker.log")"
+    ok "both Sparks have their half, with signatures checked"
+}
+
+write_units() {
+    local rank n args line
+    for rank in 0 1; do
+        [ $rank -lt "$RANKS" ] || continue
+        n=head; [ $rank = 0 ] || n=worker
+        mapfile -t args < <(rank_args $rank)
+        if [ -f "$CONF/first-start-$PUBLISHER" ] && [ "$RANKS" = 1 ]; then mapfile -t -O "${#args[@]}" args <"$CONF/first-start-$PUBLISHER"; fi
+        line=
+        for a in "${args[@]}"; do line+=" \"${a//@HOME@/%h}\""; done
+        on $n "mkdir -p ~/.config/systemd/user ~/.cache/flare && cat >~/.config/systemd/user/$UNIT <<'EOF'
+[Unit]
+Description=$TITLE (Flare, rank $rank)
+StartLimitIntervalSec=1800
+StartLimitBurst=4
+[Service]
+ExecStart=%h/$BIN$line
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=60
+LimitMEMLOCK=infinity
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload"
+    done
+}
+
+ensure_key() {   # Flare wants the file from the first run on
+    if [ -n "${QWEN_SPARK_API_KEY:-}" ]; then (umask 077; printf %s "$QWEN_SPARK_API_KEY" >"$CONF/api.key")
+    elif [ ! -s "$CONF/api.key" ]; then (umask 077; printf %s "$(openssl rand -hex 32)" >"$CONF/api.key"); fi
+}
+
+healthy() { [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/health)" = 200 ]; }
+
+stop_units() {
+    # The head first: its peer then leaves by itself.
+    on head "systemctl --user disable -q --now $UNIT 2>/dev/null; true"
+    on worker "systemctl --user disable -q --now $UNIT 2>/dev/null; true" || warn "The worker could not be reached to stop its half."
+}
+
+cmd_start() {
+    model "$1"
+    [ -f "$CONF/ready-$1" ] || die "$1 is not set up yet." "Run in a terminal: $(readlink -f "$0") setup $1"
+    step "Starting $TITLE"
+    local n mem t0=$SECONDS
+    stop_units
+    if ss -Hltn "sport = :$PORT" | grep -q .; then
+        die "Port $PORT is in use by something else." "If another model is serving, stop it first (sudo ss -ltnp 'sport = :$PORT')."
+    fi
+    for n in head worker; do
+        [[ $n = head || $RANKS = 2 ]] || continue
+        mem=$(on $n "awk '/MemAvailable/{print int(\$2/1048576)}' /proc/meminfo")
+        [ "$mem" -ge "${LIMIT%G}" ] || die "The $n has $mem GB of memory free, and this needs ${LIMIT%G} GB." "Stop what else runs there, then try again."
+    done
+    ensure_key
+    write_units
+    [ "$RANKS" = 1 ] || on worker "systemctl --user reset-failed $UNIT 2>/dev/null; systemctl --user enable -q --now $UNIT"
+    on head "systemctl --user reset-failed $UNIT 2>/dev/null; systemctl --user enable -q --now $UNIT"
+    for n in head worker; do
+        [[ $n = head || $RANKS = 2 ]] || continue
+        on $n '[ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || loginctl enable-linger 2>/dev/null' ||
+            warn "The $n stops serving when you log out there. To prevent it: sudo loginctl enable-linger \$USER"
+    done
+    until healthy; do
+        for n in head worker; do
+            [[ $n = head || $RANKS = 2 ]] || continue
+            if on $n "systemctl --user is-failed -q $UNIT"; then
+                on $n "journalctl --user -u $UNIT -n 25 --no-pager -o cat" >&2 || true
+                stop_units
+                die "The $n's half could not start. Its last lines are above; both are stopped now."
+            fi
+        done
+        [ $((SECONDS - t0)) -lt "$START_TIMEOUT" ] || { stop_units; die "Not ready after $((START_TIMEOUT / 60)) minutes; stopped again." "See: flare-pair logs"; }
+        sleep "${QWEN_SPARK_POLL:-5}"
+    done
+    echo "$1" >"$CONF/current"
+    ok "serving after $((SECONDS - t0)) s"
+    cmd_test
+    info ""
+    info "API   http://$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'):$PORT/v1   model: $SERVED"
+    info "Key   in $CONF/api.key"
+}
+
+cmd_test() {
+    FP_KEY=$(cat "$CONF/api.key") python3 -I - "$SERVED" "$PORT" <<'EOF' || die "It serves, but the test failed." "See: flare-pair logs"
+import json, os, sys, time, urllib.request
+model, port = sys.argv[1:]
+def ask(**body):
+    r = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps({"model": model, **body}).encode(),
+        {"Authorization": "Bearer " + os.environ["FP_KEY"], "Content-Type": "application/json"})
+    t = time.time()
+    with urllib.request.urlopen(r, timeout=600) as f: out = json.load(f)
+    return out, time.time() - t
+try:
+    p = [{"role": "user", "content": "Write a Python LRU cache class with type hints and unit tests. Code only."}]
+    ask(messages=p, max_tokens=400)
+    out, dt = ask(messages=p, max_tokens=1000)
+    print(f"  ok  code: {out['usage']['completion_tokens'] / dt:.0f} tokens/s for one request")
+    tool = {"type": "function", "function": {"name": "read_file", "description": "Read a file",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}
+    out, _ = ask(messages=[{"role": "user", "content": "Use the tool to read src/main.py"}], tools=[tool], max_tokens=2000)
+    calls = out["choices"][0]["message"].get("tool_calls") or []
+    if not calls or "main.py" not in json.loads(calls[0]["function"]["arguments"]).get("path", ""):
+        sys.exit(f"      no usable tool call: {json.dumps(out['choices'][0])[:400]}")
+    print("  ok  tool call, as coding agents use them")
+except Exception as e:
+    sys.exit(f"      {type(e).__name__}: {e}")
+EOF
+}
+
+current() { [ -f "$CONF/current" ] || die "Nothing was started yet." "Run: flare-pair start MODEL"; cat "$CONF/current"; }
+
+cmd_status() {
+    local n s
+    model "$(current)"
+    info "$TITLE"
+    for n in head worker; do
+        [[ $n = head || $RANKS = 2 ]] || continue
+        s=$(on $n "systemctl --user is-active $UNIT; true" 2>/dev/null) || s=unreachable
+        if [ "$s" = active ]; then ok "$n: running"; else warn "$n: ${s:-unknown}"; fi
+    done
+    healthy || { warn "API: not answering"; exit 1; }
+    ok "API: healthy"
+}
+
+cmd_setup() {
+    [ "$(id -u)" != 0 ] || die "Run this as your normal user, not root."
+    model "$1"
+    local here yes=(); here=$(dirname "$(readlink -f "$0")")
+    mkdir -p "$CONF"; chmod 700 "$CONF"
+    REVIEWED=
+    review_publisher "$1"      # first: there is no point in the rest without it
+    [ "$ASSUME_YES" = 0 ] || yes=(--yes)
+    [ -f "$here/qwen-spark" ] || die "The qwen-spark script has to be in the same folder as this one."
+    bash "$here/qwen-spark" link "${WORKER_ARG[@]}" "${yes[@]}"
+    load_pair
+    install_flare
+    ensure_key
+    download
+    touch "$CONF/accepted-$KEY_ID" "$CONF/ready-$1"
+    step "Ready"
+    info "Start it with: flare-pair start $1"
+}
+
+cmd=${1:-help}; [ $# -eq 0 ] || shift
+args=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --worker) WORKER_ARG=(--worker "${2:?--worker needs an address}"); shift ;;
+        --yes) ASSUME_YES=1 ;;
+        -*) usage >&2; die "Unknown option: $1" ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+case $cmd in
+    help | -h | --help) usage ;;
+    setup) cmd_setup "${args[0]:?Which model? $MODELS}" ;;
+    start) load_pair; cmd_start "${args[0]:-$(current)}" ;;
+    restart) load_pair; cmd_start "$(current)" ;;
+    stop | remove) load_pair; stop_units; ok "stopped on both Sparks" ;;
+    status) load_pair; cmd_status ;;
+    test) model "$(current)"; cmd_test ;;
+    logs)
+        load_pair
+        if [ "${args[0]:-}" = worker ]; then on worker "journalctl --user -u $UNIT -n 100 -f -o cat"
+        else on head "journalctl --user -u $UNIT -n 100 -f -o cat"; fi ;;
+    print-args) load_pair; model "${args[0]}"; rank_args "${args[1]:-0}" ;;
+    *) usage >&2; die "Unknown command: $cmd" ;;
+esac

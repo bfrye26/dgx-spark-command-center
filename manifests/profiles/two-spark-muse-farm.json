@@ -1,0 +1,23 @@
+{
+  "id": "two-spark-muse-farm",
+  "name": "Two-Spark Muse Glimmer Farm",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "workload": "muse-glimmer-15-tensorfold",
+      "notes": "Independent TensorFold worker"
+    },
+    {
+      "workload": "muse-glimmer-15-tensorfold",
+      "notes": "Independent TensorFold worker"
+    }
+  ],
+  "guided_workloads": [
+    "muse-glimmer-15-tensorfold"
+  ],
+  "notes": [
+    "One Muse Glimmer 1.5 per Spark on TensorFold. The gateway shares conversations between them."
+  ]
+}

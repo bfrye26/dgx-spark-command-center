@@ -1,0 +1,27 @@
+{
+  "id": "sparkdash",
+  "name": "sparkDash live telemetry",
+  "category": "tools",
+  "maturity": "candidate",
+  "recommended": true,
+  "min_sparks": 1,
+  "backends": [
+    "sparkDash"
+  ],
+  "interfaces": [
+    "gui"
+  ],
+  "models": [],
+  "intents": [
+    "monitoring"
+  ],
+  "capabilities": [
+    "monitoring"
+  ],
+  "handler": "sparkdash",
+  "summary": "Live tokens per second, KV cache, GPU, memory, power and RoCE health for every Spark, plus decode, prefill and quality benchmarks.",
+  "notes": [
+    "By MiaAI-Lab, Apache-2.0, run unmodified.",
+    "Runs privileged on the controller with the cluster SSH key, listening on loopback only and behind a token."
+  ]
+}

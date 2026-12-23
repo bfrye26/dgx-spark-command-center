@@ -1,0 +1,49 @@
+{
+  "id": "deepseek-v41-flash-cluster",
+  "name": "DeepSeek V4.1 Flash 1214 across two Sparks",
+  "category": "llm",
+  "maturity": "candidate",
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "cluster_max_sparks": 2,
+  "interfaces": [
+    "api"
+  ],
+  "intents": [
+    "coding",
+    "chat",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "recipe_cluster",
+  "recommended": false,
+  "backends": [
+    "TensorFold",
+    "RoCE"
+  ],
+  "models": [
+    "Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw"
+  ],
+  "recipe": {
+    "script": "mia-pair",
+    "install": [
+      "start",
+      "deepseek"
+    ],
+    "port": 8000,
+    "served_model": "DeepSeek-V4.1-Flash-1214",
+    "containers": [
+      "dsv41-1017-exl3-tf"
+    ]
+  },
+  "summary": "MiaAI-Lab's two-Spark recipe for DeepSeek V4.1 Flash, 1M context, OpenAI and Anthropic APIs.",
+  "notes": [
+    "The first start needs about 600 GB of free disk on the controller and 300 GB on the worker.",
+    "Leaves about 8 to 11 GB of memory free per Spark: run nothing else beside it."
+  ]
+}

@@ -488,6 +488,155 @@ class LegacyRuntimeRecordTests(unittest.TestCase):
         self.assertIn(rows[0]["status"], {"recorded", "degraded"})
 
 
+ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+class ModernModelTests(unittest.TestCase):
+    def _nodes(self):
+        from command_center.executor import Node
+        return [Node.from_dict({"name": f"spark-{i}", "management_ip": f"192.0.2.{i}", "role": r, "local": i == 1}, "u")
+                for i, r in ((1, "controller"), (2, "worker"))]
+
+    def test_catalog_has_no_errors(self):
+        from command_center.manifests import Catalog
+        self.assertEqual(Catalog().errors, [])
+
+    def test_new_profiles_deploy_from_their_manifest(self):
+        from command_center import profile_deployer as pd
+        nodes = self._nodes()
+        self.assertTrue(pd.is_automatic("two-spark-qwen4-muse"))
+        self.assertEqual(pd._desired("two-spark-flash-next", nodes),
+                         [{"node": "cluster", "workload": "qwen38-flash-next-vllm-cluster"}])
+        self.assertEqual([x["workload"] for x in pd._desired("two-spark-qwen4-muse", nodes)],
+                         ["qwen4-35b-vllm", "muse-glimmer-15-vllm"])
+
+    def _vllm_command(self, workload):
+        from types import SimpleNamespace
+        from unittest import mock
+        from command_center import native_workloads as nw
+        from command_center.manifests import Catalog
+        m = Catalog().workloads[workload]
+        sent = []
+        ok = SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(nw, "Executor") as ex, mock.patch.object(nw, "ensure_docker"), \
+                mock.patch.object(nw, "known_gpu_workloads", return_value=[]), \
+                mock.patch.object(nw, "_api_key", return_value="k"), mock.patch.object(nw, "_hf_env", return_value=""), \
+                mock.patch.object(nw, "capture_digest"), mock.patch.object(nw, "_wait_http", return_value=True):
+            ex.return_value.command.side_effect = lambda c, **k: sent.append(c) or ok
+            nw.install_vllm(self._nodes()[0], m["models"][0], workload_id=workload, runtime=m["runtime"])
+        import shlex
+        return shlex.split(next(c for c in sent if "docker run" in c))
+
+    def test_openai_images_get_one_entrypoint_and_valid_json(self):
+        import json
+        args = self._vllm_command("muse-glimmer-15-vllm")
+        i = args.index("vllm/vllm-openai:muse-glimmer-15", args.index("run"))
+        self.assertEqual(args[i - 2:i + 3], ["--entrypoint", "vllm", "vllm/vllm-openai:muse-glimmer-15", "serve",
+                                             "meta-models/Muse-Glimmer-1.5-30B-NVFP4"])
+        self.assertEqual(args[args.index("--max-model-len") + 1], "auto")
+        self.assertEqual(json.loads(args[args.index("--speculative-config") + 1])["method"], "dflash")
+
+    def test_nvidia_image_command_is_unchanged(self):
+        args = self._vllm_command("qwen36-agent-vllm")
+        i = args.index("serve")
+        self.assertEqual(args[i - 1:i + 2], ["vllm", "serve", "nvidia/Qwen3.6-35B-A3B-NVFP4"])
+        self.assertNotIn("--entrypoint", args)
+
+    def test_recipe_lifecycle_and_secret_handling(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from command_center import cluster_engine as ce
+        from command_center.manifests import Catalog
+        calls = []
+        def fake(cmd, **kw):
+            calls.append((cmd, kw["env"]))
+            return SimpleNamespace(returncode=0)
+        with mock.patch.object(ce, "_nodes", return_value=self._nodes()), mock.patch.object(ce, "stop_known_gpu_workloads"), \
+                mock.patch.object(ce, "_api_key", return_value="topsecret"), mock.patch.object(ce, "_hf_token", return_value=""), \
+                mock.patch.object(ce, "Registry"), mock.patch.object(ce.subprocess, "run", side_effect=fake):
+            rec = ce.install_recipe_cluster(Catalog().workloads["qwen38-flash-next-vllm-cluster"])
+            ce.stop_distributed(rec, [], remove=True)
+        self.assertEqual(rec["models"], ["qwen3.8-flash-next"])
+        self.assertEqual(rec["distributed"]["start"], ["start", "--yes"])
+        self.assertEqual(calls[0][0][2:], ["install", "--yes", "--worker", "u@192.0.2.2"])
+        self.assertEqual(calls[1][0][2:], ["remove"])
+        self.assertTrue(Path(calls[0][0][1]).is_file())
+        self.assertNotIn("topsecret", " ".join(calls[0][0]))
+        self.assertEqual(calls[0][1]["QWEN_SPARK_API_KEY"], "topsecret")
+
+    def test_gateway_keeps_a_conversation_on_one_worker(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from command_center import gateway as gw
+        rows = [(f"w@{i}", {"endpoint": f"http://h{i}/v1", "models": ["m"]}) for i in (1, 2)]
+        def turn(first, n):
+            return {"model": "m", "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": first}]
+                    + [{"role": "assistant", "content": "x"}] * n}
+        with mock.patch.object(gw, "_services", return_value=rows), mock.patch.object(gw, "load_secrets", return_value={}), \
+                mock.patch.object(gw.requests, "get", return_value=SimpleNamespace(status_code=200)):
+            def pick(first, n): return gw._choose("chat", model="m", affinity=gw._conversation_key(turn(first, n)))[0]
+            a, b = pick("one", 0), pick("two", 0)
+            self.assertNotEqual(a, b)
+            self.assertEqual({pick("one", n) for n in range(1, 6)}, {a})
+            with mock.patch.object(gw, "_services", return_value=[r for r in rows if r[0] != a]):
+                self.assertEqual(pick("one", 7), b)
+
+    def test_every_pair_recipe_is_complete(self):
+        from command_center.manifests import Catalog
+        from command_center.native_workloads import KNOWN_CONTAINERS, KNOWN_UNITS
+        recipes = [w["recipe"] for w in Catalog().workloads.values() if w["handler"] == "recipe_cluster"]
+        self.assertEqual(len(recipes), 5)
+        for r in recipes:
+            self.assertTrue(Path(ROOT_DIR, "recipes", r["script"]).is_file())
+            # Whatever a recipe starts has to be found again when another model needs the GPUs.
+            self.assertTrue(set(r.get("containers", [])) <= set(KNOWN_CONTAINERS))
+            self.assertTrue(r.get("containers") or r.get("unit") in KNOWN_UNITS)
+
+    def test_sparkdash_units_follow_the_deployment(self):
+        from command_center.sparkdash import desired_units
+        nodes = self._nodes()
+        pair = {"c@cluster": {"node": "spark-1", "nodes": ["spark-1", "spark-2"], "distributed": {"tp": 2},
+                              "models": ["m"], "capabilities": ["chat"], "endpoint": "http://192.0.2.1:8000/v1"}}
+        head, worker = desired_units(nodes, pair)
+        self.assertEqual((head["role"], head["llmPorts"], worker["role"], worker["workerHeadId"]),
+                         ("head", [8000], "worker", "spark-1"))
+        farm = {f"w@{n.name}": {"node": n.name, "capabilities": ["chat"], "endpoint": f"http://{n.management_ip}:8000/v1"} for n in nodes}
+        self.assertEqual([(u["role"], u["llmPorts"]) for u in desired_units(nodes, farm)], [("standalone", [8000])] * 2)
+
+    def test_script_recipe_runs_the_pinned_commit(self):
+        import os, subprocess, tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+        from command_center import native_workloads as nw
+        with tempfile.TemporaryDirectory() as tmp:
+            home, repo = Path(tmp, "home"), Path(tmp, "demo.git")
+            home.mkdir(); repo.mkdir()
+            git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            Path(repo, "start.sh").write_text('#!/bin/sh\necho "$1 $PORT $(cat $HOME/k/api.key)" >"$HOME/ran"\n'.replace("\\n", "\n")); Path(repo, "start.sh").chmod(0o755)
+            git("add", "."); git("commit", "-qm", "one"); commit = git("rev-parse", "HEAD")
+            Path(repo, "start.sh").write_text("exit 9"); git("commit", "-qam", "two")
+            bindir = Path(tmp, "bin"); bindir.mkdir(); Path(bindir, "docker").write_text("#!/bin/sh\n"); Path(bindir, "docker").chmod(0o755)
+            seen = []
+            def command(cmd, timeout=0, input_text=None):
+                seen.append(cmd)
+                return subprocess.run(["bash", "-c", cmd], input=input_text, text=True, capture_output=True,
+                                      env={"HOME": str(home), "PATH": f"{bindir}:{os.environ['PATH']}"})
+            m = {"id": "x", "name": "Demo", "recipe": {"repo": str(repo), "commit": commit, "start": ["./start.sh", "restart"],
+                 "api_key_file": "k/api.key", "env": {"PORT": "8000"}, "container": "demo", "port": 8000, "served_model": "D"}}
+            with mock.patch.object(nw, "Executor", return_value=SimpleNamespace(command=command)), mock.patch.object(nw, "ensure_docker"), \
+                    mock.patch.object(nw, "known_gpu_workloads", return_value=[]), mock.patch.object(nw, "_api_key", return_value="sekret"), \
+                    mock.patch.object(nw, "_hf_env", return_value=""):
+                r = nw.install_script_recipe(self._nodes()[0], m)
+            self.assertEqual(Path(home, "ran").read_text().strip(), "restart 8000 sekret")
+            self.assertEqual((r.models, r.endpoint), (["D"], "http://192.0.2.1:8000/v1"))
+            self.assertNotIn("sekret", seen[0])
+
+    def test_discovery_size_uses_tensor_types(self):
+        from command_center.discovery import _safetensors_bytes
+        self.assertEqual(_safetensors_bytes({"parameters": {"BF16": 10, "F8_E4M3": 5}, "total": 15}), 25)
+        self.assertIsNone(_safetensors_bytes({"total": 15}))
+
 if __name__ == "__main__":
     unittest.main()
 

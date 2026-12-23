@@ -1,0 +1,46 @@
+{
+  "id": "muse-glimmer-15-flare-cluster",
+  "name": "Meta Muse Glimmer 1.5 across two Sparks (Flare)",
+  "category": "llm",
+  "maturity": "candidate",
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "cluster_max_sparks": 2,
+  "interfaces": [
+    "api"
+  ],
+  "intents": [
+    "coding",
+    "chat",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "recipe_cluster",
+  "recommended": true,
+  "backends": [
+    "NVIDIA Flare",
+    "RoCE"
+  ],
+  "models": [
+    "sparkarena/Muse-Glimmer-1.5-30B-NVFP4-DFlash2-Vision-1M-FLARE"
+  ],
+  "recipe": {
+    "script": "flare-pair",
+    "install": [
+      "start",
+      "muse"
+    ],
+    "port": 8000,
+    "served_model": "muse-glimmer-1.5",
+    "unit": "flare-pair.service"
+  },
+  "summary": "Meta's dense 30B split over both Sparks on NVIDIA Hyperflare. Dense models gain the most from splitting.",
+  "notes": [
+    "Before the first deployment, run recipes/flare-pair setup muse in a terminal: it shows who made and signed the package, and asks you to accept them."
+  ]
+}

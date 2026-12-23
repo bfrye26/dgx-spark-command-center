@@ -5,7 +5,7 @@ import requests
 HF_API = "https://huggingface.co/api/models"
 NVIDIA_PLAYBOOKS = "https://api.github.com/repos/NVIDIA/dgx-spark-playbooks/contents/nvidia"
 
-QUERIES = ["Qwen3.8", "Qwen-Image", "Wan2.2", "NVIDIA-Nemotron", "Qwen3", "FLUX"]
+QUERIES = ["Qwen4", "Muse-Glimmer", "DeepSeek-V4", "GLM-5", "Qwen3.8", "Qwen-Image", "Wan2.2", "NVIDIA-Nemotron", "Qwen3", "FLUX"]
 
 
 def _estimate_sparks(total_bytes):
@@ -20,6 +20,18 @@ def _estimate_sparks(total_bytes):
     if gb <= 360:
         return 4
     return 8
+
+
+_DTYPE_BITS = {"F64": 64, "I64": 64, "F32": 32, "I32": 32, "F16": 16, "BF16": 16, "I16": 16}
+
+
+def _safetensors_bytes(safe):
+    """Weight size in bytes. Hugging Face reports parameter counts, not bytes."""
+    params = safe.get("parameters") if isinstance(safe, dict) else None
+    if not isinstance(params, dict) or not params:
+        return None
+    # Everything not listed (F8, I8, U8, packed 4-bit) is stored as bytes.
+    return sum(int(n) * _DTYPE_BITS.get(str(dtype).upper(), 8) // 8 for dtype, n in params.items())
 
 
 def _backend_hint(m):
@@ -49,7 +61,7 @@ def discover_models(limit_each=10):
                 if not mid:
                     continue
                 safe = m.get("safetensors") or {}
-                total = safe.get("total") if isinstance(safe, dict) else None
+                total = _safetensors_bytes(safe)
                 tags = (m.get("tags") or [])[:40]
                 quant = [t for t in tags if any(q in str(t).lower() for q in ("fp4", "fp8", "awq", "gptq", "gguf", "int4", "nvfp4"))]
                 found[mid] = {
