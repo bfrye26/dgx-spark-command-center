@@ -54,7 +54,7 @@ class Catalog:
             allowed = {
                 "playbook", "docker", "native_qwen_single", "native_vllm",
                 "native_omni", "native_comfyui", "native_qwen_comfyui",
-                "native_vllm_cluster", "native_trtllm_cluster",
+                "native_vllm_cluster", "native_trtllm_cluster", "recipe_cluster", "script_recipe", "sparkdash",
             }
             if data["handler"] not in allowed:
                 raise ValueError(f"unsupported handler {data['handler']!r}")

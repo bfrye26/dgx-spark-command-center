@@ -1,9 +1,9 @@
-DGX Spark Command Center V5.2.2 - Release Checks
+DGX Spark Command Center V5.3.0 - Release Checks
 
-PASS  Unit/regression suite: 97 tests
+PASS  Unit/regression suite: 107 tests
 PASS  Python compileall
-PASS  Shell syntax: install.sh, install-worker.sh, uninstall.sh, dgx-spark, pair-node.sh, upgrade
-PASS  JSON validation: 33 workload/profile/backend/release JSON files
+PASS  Shell syntax: install.sh, install-worker.sh, uninstall.sh, dgx-spark, pair-node.sh, upgrade, recipes
+PASS  JSON validation: 50 workload/profile/backend/release JSON files
 PASS  Dashboard JavaScript syntax (node --check)
 PASS  Dashboard duplicate static HTML IDs: none
 PASS  V5.2.1 package upgrade planning: migrations remain ordered through the V5.2.0 framework migration
@@ -30,4 +30,6 @@ V5.2 transactional upgrade path:
 - dashboard upgrades defer the controller service restart until the persistent operation result is written
 
 Hardware/runtime note:
-The release suite cannot emulate a real GB10, Docker/NVIDIA driver state, SSH/ConnectX links, systemd user session, or a live multi-Spark rollout. Run ./upgrade --check first and smoke-test V5.2.2 on the target controller/worker cluster.
+The release suite cannot emulate a real GB10, Docker/NVIDIA driver state, SSH/ConnectX links, systemd user session, or a live multi-Spark rollout. Run ./upgrade --check first and smoke-test V5.3.0 on the target controller/worker cluster.
+
+V5.3.0 hardware status: Qwen4-35B-A3B on Hyperflare was run on a real two-Spark pair. The other new models were tested only on simulated nodes.

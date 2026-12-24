@@ -1,0 +1,24 @@
+{
+  "id": "two-spark-muse-engines",
+  "name": "Muse Glimmer: vLLM against TensorFold",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "workload": "muse-glimmer-15-vllm",
+      "notes": "vLLM"
+    },
+    {
+      "workload": "muse-glimmer-15-tensorfold",
+      "notes": "TensorFold"
+    }
+  ],
+  "guided_workloads": [
+    "muse-glimmer-15-vllm",
+    "muse-glimmer-15-tensorfold"
+  ],
+  "notes": [
+    "The same model on two engines, one per Spark, to compare in the Workbench or with sparkDash's benchmarks."
+  ]
+}

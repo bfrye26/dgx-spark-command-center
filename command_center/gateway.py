@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import itertools
 import threading
+from collections import OrderedDict
 from typing import Any
 
 import requests
@@ -19,6 +21,22 @@ from .comfy_api import health as comfy_health, is_comfyui_record, generate_qwen2
 app = FastAPI(title="DGX Spark Command Center API Gateway", version=__version__)
 _COUNTER = itertools.count()
 _LOCK = threading.Lock()
+_AFFINITY: "OrderedDict[str, str]" = OrderedDict()   # conversation -> instance
+_AFFINITY_MAX = 4096
+
+
+def _conversation_key(payload: dict[str, Any]) -> str:
+    """The same for every turn of one conversation: its model and opening messages."""
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        return ""
+    opening = []
+    for message in messages:
+        opening.append(message)
+        if isinstance(message, dict) and message.get("role") == "user":
+            break
+    raw = json.dumps([payload.get("model"), opening], sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _authorize(request: Request):
@@ -49,7 +67,7 @@ def _services(capability: str):
     return rows
 
 
-def _choose(capability: str, *, model: str = "", instance: str = ""):
+def _choose(capability: str, *, model: str = "", instance: str = "", affinity: str = ""):
     candidates = _services(capability)
     if instance:
         candidates = [(ident, rec) for ident, rec in candidates if ident == instance]
@@ -90,7 +108,16 @@ def _choose(capability: str, *, model: str = "", instance: str = ""):
     if not healthy:
         raise HTTPException(503, f"No healthy {capability} service is registered")
     with _LOCK:
-        return healthy[next(_COUNTER) % len(healthy)]
+        # Keep a conversation on the Spark that already holds its prompt cache;
+        # a new one, or one whose Spark went away, takes the next in turn.
+        kept = next((row for row in healthy if affinity and row[0] == _AFFINITY.get(affinity)), None)
+        chosen = kept or healthy[next(_COUNTER) % len(healthy)]
+        if affinity:
+            _AFFINITY[affinity] = chosen[0]
+            _AFFINITY.move_to_end(affinity)
+            while len(_AFFINITY) > _AFFINITY_MAX:
+                _AFFINITY.popitem(last=False)
+        return chosen
 
 
 def _request_parts(ident: str, rec: dict[str, Any], path: str, payload: dict[str, Any]):
@@ -230,7 +257,7 @@ async def chat(request: Request):
     payload = await request.json()
     model = str(payload.get("model") or "")
     instance = str(request.headers.get("x-dgxcc-instance") or "")
-    ident, rec = await asyncio.to_thread(_choose, "chat", model=model, instance=instance)
+    ident, rec = await asyncio.to_thread(_choose, "chat", model=model, instance=instance, affinity=_conversation_key(payload))
     if payload.get("stream"):
         return _stream_selected(ident, rec, "/chat/completions", payload)
     return await asyncio.to_thread(_forward_selected, ident, rec, "/chat/completions", payload)

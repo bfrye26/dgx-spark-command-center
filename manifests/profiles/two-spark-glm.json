@@ -1,0 +1,20 @@
+{
+  "id": "two-spark-glm",
+  "name": "Two-Spark GLM 5.3 Flash",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "node": "cluster",
+      "workload": "glm53-flash-cluster",
+      "notes": "Both Sparks, one model"
+    }
+  ],
+  "guided_workloads": [
+    "glm53-flash-cluster"
+  ],
+  "notes": [
+    "1M-token context for long agent sessions."
+  ]
+}

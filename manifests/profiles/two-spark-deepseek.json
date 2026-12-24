@@ -1,0 +1,20 @@
+{
+  "id": "two-spark-deepseek",
+  "name": "Two-Spark DeepSeek V4.1 Flash",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "node": "cluster",
+      "workload": "deepseek-v41-flash-cluster",
+      "notes": "Both Sparks, one model"
+    }
+  ],
+  "guided_workloads": [
+    "deepseek-v41-flash-cluster"
+  ],
+  "notes": [
+    "Largest model in the catalog; check disk space first."
+  ]
+}

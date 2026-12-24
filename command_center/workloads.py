@@ -3,8 +3,11 @@ import shlex
 from .executor import Node, Executor
 from .native_workloads import (
     install_qwen_single, install_vllm, install_omni, install_comfyui, install_qwen_image_comfyui,
+    stop_known_gpu_workloads, install_script_recipe,
 )
-from .cluster_engine import install_vllm_cluster, install_trtllm_cluster
+from .cluster_engine import (
+    install_vllm_cluster, install_trtllm_cluster, install_recipe_cluster, stop_distributed,
+)
 from .record_utils import canonical_container_records, record_node
 
 class WorkloadManager:
@@ -31,6 +34,16 @@ class WorkloadManager:
         return self.nodes[0]
 
     def install(self, manifest, node_name=None, replace=False):
+        messages = self._install(manifest, node_name, replace)
+        if manifest.get("handler") != "sparkdash":
+            from .sparkdash import sync_if_installed
+            sync_if_installed(self.cfg, self.registry)
+        return messages
+
+    def _install(self, manifest, node_name=None, replace=False):
+        if manifest.get("handler") == "sparkdash":
+            from .sparkdash import install as install_sparkdash
+            return install_sparkdash(self.cfg, self.registry, self.controller_node())
         if not node_name and int(manifest.get("min_sparks", 1)) == 1 and manifest.get("handler") != "playbook":
             from .placement import place_workload
             decision = place_workload(manifest, self.cfg)
@@ -63,6 +76,16 @@ class WorkloadManager:
             return self._native_vllm_cluster(manifest)
         if handler == "native_trtllm_cluster":
             return self._native_trtllm_cluster(manifest)
+        if handler == "script_recipe":
+            node = self.node_by_name(node_name) if node_name else self.controller_node()
+            result = install_script_recipe(node, manifest, stop_conflicts=replace)
+            rec = result.registry_record()
+            rec.update(workload_id=manifest["id"], capabilities=list(manifest.get("capabilities") or []), external_models=True)
+            self.registry.install(f"{manifest['id']}@{node.name}", rec)
+            return [f"{node.name}: {manifest['name']} is ready.", f"Endpoint: {result.endpoint}"]
+        if handler == "recipe_cluster":
+            rec = install_recipe_cluster(manifest)
+            return [f"{manifest['name']} is ready.", f"Endpoint: {rec['endpoint']}"]
         raise RuntimeError(f"No handler for {manifest.get('id')}: {handler}")
 
     def remove(self, manifest, remove_models=False):
@@ -79,14 +102,8 @@ class WorkloadManager:
         msgs = []
         for key, rec in matches:
             distributed = rec.get("distributed", {})
-            if distributed.get("backend") == "ray":
-                from .cluster_engine import stop_vllm_cluster
-                stop_vllm_cluster(self.nodes)
-                msgs.append("Stopped distributed Ray/vLLM cluster")
-            elif distributed.get("backend") == "tensorrt-llm":
-                from .cluster_engine import stop_trtllm_cluster
-                stop_trtllm_cluster()
-                msgs.append("Stopped TensorRT-LLM cluster")
+            if distributed:
+                msgs.append(stop_distributed(rec, self.nodes, remove=True))
             if distributed:
                 if remove_models:
                     for model in rec.get("models", []):
@@ -123,14 +140,8 @@ class WorkloadManager:
             self.registry.remove(key)
             return messages
         distributed = rec.get("distributed", {})
-        if distributed.get("backend") == "ray":
-            from .cluster_engine import stop_vllm_cluster
-            stop_vllm_cluster(self.nodes)
-            messages.append("Stopped distributed Ray/vLLM cluster")
-        elif distributed.get("backend") == "tensorrt-llm":
-            from .cluster_engine import stop_trtllm_cluster
-            stop_trtllm_cluster()
-            messages.append("Stopped TensorRT-LLM cluster")
+        if distributed:
+            messages.append(stop_distributed(rec, self.nodes, remove=True))
         if distributed:
             if remove_models:
                 for model in rec.get("models", []):
@@ -186,25 +197,23 @@ class WorkloadManager:
         if distributed:
             from .manifests import Catalog
             manifest = Catalog().workloads.get(rec.get("workload_id"))
-            backend = distributed.get("backend")
             if action == "stop":
-                if backend == "ray":
-                    from .cluster_engine import stop_vllm_cluster
-                    stop_vllm_cluster(self.nodes)
-                elif backend == "tensorrt-llm":
-                    from .cluster_engine import stop_trtllm_cluster
-                    stop_trtllm_cluster()
+                stop_distributed(rec, self.nodes)
                 self.registry.event("workload_control", {"id": ident, "action": action})
                 return [f"Stopped distributed workload {ident}"]
             if not manifest:
                 raise RuntimeError("Distributed workload manifest is missing")
+            if distributed.get("backend") == "recipe":
+                from .cluster_engine import _run_recipe
+                for node in self.nodes:
+                    stop_known_gpu_workloads(node, preserve={c["name"] for c in rec.get("containers", [])})
+                if action == "restart":
+                    stop_distributed(rec, self.nodes)
+                _run_recipe(distributed["script"], *distributed["start"], timeout=3600)
+                self.registry.event("workload_control", {"id": ident, "action": action})
+                return [f"{action.capitalize()}ed distributed workload {ident}"]
             if action == "restart":
-                if backend == "ray":
-                    from .cluster_engine import stop_vllm_cluster
-                    stop_vllm_cluster(self.nodes)
-                elif backend == "tensorrt-llm":
-                    from .cluster_engine import stop_trtllm_cluster
-                    stop_trtllm_cluster()
+                stop_distributed(rec, self.nodes)
             return self.install(manifest, None, replace=True)
         messages = []
         for item in canonical_container_records(rec, self.cfg):
@@ -262,10 +271,11 @@ class WorkloadManager:
                         continue
                     try:
                         node = self.node_by_name(node_name)
-                        p = Executor(node).command(
-                            f"docker ps -a --filter name={shlex.quote(name)} --format '{{{{.Status}}}}'",
-                            timeout=15,
-                        )
+                        if item.get("unit"):
+                            probe = f"systemctl --user is-active -q {shlex.quote(name)} && echo Up || echo stopped"
+                        else:
+                            probe = f"docker ps -a --filter name={shlex.quote(name)} --format '{{{{.Status}}}}'"
+                        p = Executor(node).command(probe, timeout=15)
                         detail = p.stdout.strip() if p.returncode == 0 else (p.stderr or p.stdout).strip()
                         containers.append({
                             "node": node.name,

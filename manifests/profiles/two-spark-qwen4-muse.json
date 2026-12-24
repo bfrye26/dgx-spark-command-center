@@ -1,0 +1,24 @@
+{
+  "id": "two-spark-qwen4-muse",
+  "name": "Two-Spark Qwen 4 + Muse Glimmer",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "workload": "qwen4-35b-vllm",
+      "notes": "Qwen 4"
+    },
+    {
+      "workload": "muse-glimmer-15-vllm",
+      "notes": "Meta Muse Glimmer 1.5"
+    }
+  ],
+  "guided_workloads": [
+    "qwen4-35b-vllm",
+    "muse-glimmer-15-vllm"
+  ],
+  "notes": [
+    "Two different coding models behind one gateway address; choose by model name or compare them in the Workbench."
+  ]
+}

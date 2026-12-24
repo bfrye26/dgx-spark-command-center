@@ -1,6 +1,6 @@
 {
-  "version": "5.2.2",
-  "url": "https://example.com/dgx-spark-command-center-v5.2.2.zip",
+  "version": "5.3.0",
+  "url": "https://example.com/dgx-spark-command-center-v5.3.0.zip",
   "sha256": "REPLACE_WITH_RELEASE_SHA256",
-  "notes": "V5.2.2 is a maintenance release: no runtime behavior changes. Dead code, duplicate helpers, unused config defaults, and the unused psutil dependency were removed; the 97-test suite and release checks remain green."
+  "notes": "V5.3.0 adds current models for two DGX Sparks, sparkDash telemetry, and conversation-sticky gateway routing."
 }

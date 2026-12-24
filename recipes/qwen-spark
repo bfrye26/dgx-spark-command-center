@@ -1,0 +1,952 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# qwen-spark: one-command install of Qwen3.8-Flash-Next on two DGX Sparks.
+#
+# Run it on ONE Spark (it becomes the head). It finds the other over the QSFP
+# cable, sets up SSH and the link, downloads the models once, copies them across
+# the cable, starts both halves and tests the result.
+#
+# It drives https://github.com/WeCodePixels/qwen38-flash-next-dual-spark, pinned
+# to the commit below. The recipe itself (patches, flags, compose files) is
+# theirs and is used unmodified.
+set -Eeuo pipefail
+
+RECIPE_REPO=https://github.com/WeCodePixels/qwen38-flash-next-dual-spark.git
+RECIPE_COMMIT=d95d76871c91249c6cbbf7e24d46738547abcc54
+
+NAME=qwen38-flash-next            # container name in the compose files
+MODEL=qwen3.8-flash-next          # served model name
+RDZV_PORT=29501
+DIR_NAME=qwen38-flash-next-dual-spark
+DIR=$HOME/$DIR_NAME               # on the worker: the same, in its own home
+CONF=$HOME/.config/qwen-spark
+KEY=${QWEN_SPARK_KEY:-$CONF/id_ed25519}   # a manager may bring its own key
+NODE_SCRIPT=.config/qwen-spark/node   # this script's copy on the worker
+NETPLAN=/etc/netplan/90-qwen-spark   # -<interface>.yaml, one per interface
+START_TIMEOUT=${QWEN_SPARK_START_TIMEOUT:-1800}
+
+# What the worker serves from. The bf16 original stays on the head only.
+SYNC_MODELS=(models--local--Qwen3.8-Flash-Next-NVFP4-FP8dense models--incoai--Qwen3.8-Flash-Next-DFlash2)
+
+ASSUME_YES=0
+WATCHDOG=1
+WORKER_ARG=
+LINK_ONLY=0
+WORKER=
+
+# ---------------------------------------------------------------- output
+
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; else B='' G='' Y='' R='' N=''; fi
+step() { printf '\n%s== %s%s\n' "$B" "$*" "$N"; }
+ok()   { printf '%s  ok%s  %s\n' "$G" "$N" "$*"; }
+info() { printf '      %s\n' "$*"; }
+warn() { printf '%swarn%s  %s\n' "$Y" "$N" "$*" >&2; }
+die()  { printf '\n%sSTOP%s  %s\n' "$R" "$N" "$1" >&2; shift; [ $# -eq 0 ] || printf '      %s\n' "$@" >&2; exit 1; }
+
+trap '[ "$BASH_SUBSHELL" != 0 ] || printf "\n%sSTOP%s  Unexpected failure at line %s: %s\n      It is safe to run this again.\n" "$R" "$N" "$LINENO" "${BASH_COMMAND%%$'"'\\n'"'*}" >&2' ERR
+
+confirm() {   # confirm "question"
+    [ "$ASSUME_YES" = 0 ] || return 0
+    [ -t 0 ] || die "This needs an answer, and there is no terminal." "Run it in a terminal, or pass --yes."
+    local a; read -rp "$1 [Y/n] " a
+    [[ -z $a || $a =~ ^[Yy] ]]
+}
+
+usage() {
+    cat <<EOF
+Usage: qwen-spark [command] [options]        (run on the head Spark)
+
+  install            Set up both Sparks and start serving (default). Safe to
+                     run again: it picks up where it stopped.
+  link               Only find the other Spark, set up SSH and the link.
+  status             Is each half up, and is the API healthy?
+  start | stop | restart     Both Sparks together.
+  remove             Remove the containers and the watchdog; keeps the models.
+  test               A coding request, a speed reading and a tool call.
+  clients            Settings for Claude Code, Codex, OpenCode and Aider.
+  logs [worker]      Follow the head's log, or the worker's.
+  watchdog on|off    Restart both halves when one of them restarts alone.
+
+Options for install:
+  --worker [USER@]HOST   The other Spark, if it is not found by itself.
+  --no-watchdog          Do not install the watchdog.
+  --yes                  Do not ask. sudo and SSH may still want passwords.
+EOF
+}
+
+# ---------------------------------------------------------------- the worker
+
+ssh_opts() {
+    # One HostKeyAlias for every address, so whichever way we reach the worker
+    # it has to be the same machine that was accepted the first time.
+    SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o ConnectTimeout=8 -o ServerAliveInterval=15
+              -o HostKeyAlias=qwen-spark-worker -o StrictHostKeyChecking=accept-new
+              -o "UserKnownHostsFile=$CONF/known_hosts" -o LogLevel=ERROR)
+}
+ssh_opts
+
+W()     { ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$WORKER" "$(printf '%q ' "$@")"; }
+Wtty()  { ssh "${SSH_OPTS[@]}" -t "$WORKER" "$(printf '%q ' "$@")"; }
+Wnode() { W bash "$NODE_SCRIPT" "$@"; }
+# node head|worker <internal command>: the same code on either machine.
+node()  { local w=$1; shift; if [ "$w" = head ]; then bash "$SELF" "$@"; else Wnode "$@"; fi; }
+
+save_config() {
+    install -d -m 700 "$CONF"
+    printf 'WORKER=%q\nKEY=%q\nHEAD_LINK_IP=%q\nWORKER_LINK_IP=%q\n' \
+        "$WORKER" "$KEY" "${HEAD_LINK_IP:-}" "${WORKER_LINK_IP:-}" >"$CONF/config"
+}
+load_config() {
+    [ -f "$CONF/config" ] || die "Not installed yet." "Run: qwen-spark install"
+    # shellcheck source=/dev/null
+    . "$CONF/config"
+    KEY=${QWEN_SPARK_KEY:-$KEY}
+    ssh_opts
+}
+
+# ---------------------------------------------------------------- run on each node
+
+port_ifaces() { case $1 in f0) echo "enp1s0f0np0 enP2p1s0f0np0" ;; f1) echo "enp1s0f1np1 enP2p1s0f1np1" ;; esac; }
+port_hcas()   { case $1 in f0) echo "rocep1s0f0,roceP2p1s0f0" ;;     f1) echo "rocep1s0f1,roceP2p1s0f1" ;;     esac; }
+
+# Prints key=value facts about this machine. Changes nothing.
+node_probe() {
+    local p i n image=${1:-} up d
+    echo "host=$(hostname)"
+    echo "boot=$(cat /proc/sys/kernel/random/boot_id)"
+    echo "machine=$(cat /etc/machine-id 2>/dev/null || true)"
+    echo "arch=$(uname -m)"
+    echo "gpu=$(nvidia-smi -L 2>/dev/null | head -1 | sed 's/ (UUID.*//' || true)"
+    if ! command -v docker >/dev/null; then echo docker=missing
+    elif docker info >/dev/null 2>&1; then echo docker=ok
+    elif id -nG "$(id -un)" | grep -qw docker; then echo docker=relogin
+    elif [ -S /var/run/docker.sock ] || [ -S /run/docker.sock ]; then echo docker=group
+    else echo docker=down; fi
+    echo "compose=$(docker compose version --short 2>/dev/null || true)"
+    if nvidia-ctk cdi list 2>/dev/null | grep -q 'nvidia.com/gpu=all'; then echo cdi=ok
+    elif command -v nvidia-ctk >/dev/null; then echo cdi=generate
+    else echo cdi=missing; fi
+    [ -d /dev/infiniband ] && echo ib=ok || echo ib=missing
+    for n in git rsync curl python3 openssl patch; do command -v $n >/dev/null || echo "need_$n=1"; done
+    echo "free_gb=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)"
+    # du exits non-zero on root-only leftovers; the figure is an estimate anyway
+    d=$( (du -s -BG "$HOME/$DIR_NAME/huggingface" 2>/dev/null || true) | cut -f1 | tr -dc 0-9)
+    echo "have_gb=${d:-0}"
+    [ -n "$image" ] && docker image inspect "$image" >/dev/null 2>&1 && echo image=ok || echo image=missing
+    echo "mem_gb=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)"
+    echo "running=$(docker ps -q -f "name=^$NAME\$" 2>/dev/null | head -1 || true)"
+    for p in f0 f1; do
+        up=1; n=0
+        for i in $(port_ifaces $p); do
+            [ "$(cat "/sys/class/net/$i/carrier" 2>/dev/null || echo 0)" = 1 ] || up=0
+            echo "$p.$n.mtu=$(cat "/sys/class/net/$i/mtu" 2>/dev/null || echo 0)"
+            echo "$p.$n.addr=$(ip -4 -o addr show dev "$i" 2>/dev/null | awk '{print $4}' | grep -v '^169\.254\.' | head -1 || true)"
+            n=$((n + 1))
+        done
+        echo "$p.up=$up"
+    done
+    echo "nets=$(ip -4 -o addr show | awk '{print $4}' | paste -sd' ') $(ip -4 route show | awk '{print $1}' | paste -sd' ')"
+}
+
+# The only part that runs as root, once per machine. Arguments: key=value.
+node_root() {
+    local a user='' cdi='' ifaces='' i f files=() written=()
+    for a in "$@"; do
+        case $a in
+            docker=*) user=${a#*=} ;;
+            cdi=1) cdi=1 ;;
+            netplan=*) files+=("${a#*=}") ;;   # <name>:<base64>
+            ifaces=*) ifaces=${a#*=} ;;
+        esac
+    done
+    if [ -n "$user" ]; then usermod -aG docker "$user"; echo "      added $user to the docker group"; fi
+    if [ -n "$cdi" ]; then
+        mkdir -p /etc/cdi
+        nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1
+        echo "      wrote /etc/cdi/nvidia.yaml"
+    fi
+    if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+        for i in ${ifaces//,/ }; do ufw allow in on "$i" >/dev/null; done
+        echo "      allowed the link through the firewall"
+    fi
+    [ ${#files[@]} -gt 0 ] || return 0
+    for a in "${files[@]}"; do
+        i=${a%%:*}
+        # An interface addressed by a NetworkManager profile of its own: change
+        # that one. A netplan file would add a second, competing profile.
+        if [[ $i == *-mtu ]] && f=$(nmcli -g GENERAL.CONNECTION device show "${i%-mtu}" 2>/dev/null) &&
+            [[ -n $f && $f != -- && $f != netplan-* ]]; then
+            nmcli connection modify "$f" 802-3-ethernet.mtu 9000
+            systemd-run --quiet --collect --on-active=1 nmcli connection up "$f"
+            echo "      set the MTU in the NetworkManager profile $f"
+            continue
+        fi
+        f=$NETPLAN-${a%%:*}.yaml
+        (umask 077; base64 -d <<<"${a#*:}" >"$f")
+        chmod 600 "$f"; written+=("$f")
+    done
+    [ ${#written[@]} -gt 0 ] || return 0
+    if ! netplan generate; then
+        rm -f "${written[@]}"
+        echo "netplan rejected the link configuration; removed it again" >&2
+        exit 1
+    fi
+    # Detached: applying it may drop the very SSH session this runs in.
+    systemd-run --quiet --collect --on-active=1 netplan apply
+    printf '      wrote %s\n' "${written[@]}"
+}
+
+node_compose() {   # head|worker  recreate|stop|down
+    cd "$DIR"
+    local f=docker-compose.$1.yaml
+    case $2 in
+        recreate) docker compose -f "$f" up -d --force-recreate ;;
+        stop)     docker compose -f "$f" stop ;;
+        down)     docker compose -f "$f" down ;;
+    esac 2>&1 | sed '/^[[:space:]]*$/d; s/^/      /'
+}
+
+# "<started at> <restart count> <running>", or "missing"
+node_state() { docker inspect -f '{{.State.StartedAt}} {{.RestartCount}} {{.State.Running}}' "$NAME" 2>/dev/null || echo missing; }
+
+# Accepts one connection on the link address, then exits.
+node_listen() {
+    python3 -I - "$1" "$2" <<'EOF'
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.settimeout(15); s.bind((sys.argv[1], int(sys.argv[2]))); s.listen(1); s.accept()
+EOF
+}
+node_connect() {
+    python3 -I - "$1" "$2" <<'EOF'
+import socket, sys, time
+for _ in range(8):
+    try: socket.create_connection((sys.argv[1], int(sys.argv[2])), 1).close(); sys.exit(0)
+    except OSError: time.sleep(0.5)
+sys.exit(1)
+EOF
+}
+
+# Files an earlier run's containers left owned by root.
+node_own() {
+    [ -d "$DIR/huggingface" ] || return 0
+    [ -n "$(find "$DIR/huggingface" ! -user "$(id -u)" -print -quit 2>/dev/null)" ] || return 0
+    docker run --rm --entrypoint chown -v "$DIR/huggingface:/hf" "$1" -R "$(id -u):$(id -g)" /hf
+}
+
+node_gpu() {
+    docker run --rm --device nvidia.com/gpu=all --entrypoint nvidia-smi "$1" -L >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------- finding the worker
+
+try_worker() {   # an address that answers SSH and is not this machine
+    timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/22"' _ "$1" 2>/dev/null
+}
+
+discover() {
+    local p i a self found=()
+    for p in f0 f1; do
+        for i in $(port_ifaces $p); do
+            [ "$(cat "/sys/class/net/$i/carrier" 2>/dev/null || echo 0)" = 1 ] || continue
+            # Any IPv6 host answers this without being configured first.
+            self=" $(ip -6 -o addr show dev "$i" 2>/dev/null | awk '{sub("/.*","",$4); print $4}' | paste -sd' ') "
+            while read -r a; do
+                [ -n "$a" ] || continue
+                [[ $self == *" ${a%%%*} "* ]] && continue
+                found+=("${a%%%*}%$i")
+            done < <(ping -6 -c 2 -W 2 "ff02::1%$i" 2>/dev/null | grep -oE 'from fe80[0-9a-f:]+(%[^ :]+)?' | sed -E 's/^from //; s/:+$//' | sort -u)
+            # NVIDIA's own link setup is IPv4 only: ask mDNS there.
+            if [ ${#found[@]} -eq 0 ] && command -v avahi-browse >/dev/null; then
+                self=" $(ip -4 -o addr show | awk '{sub("/.*","",$4); print $4}' | paste -sd' ') "
+                while read -r a; do
+                    [[ -n $a && $self != *" $a "* ]] && found+=("$a")
+                done < <(timeout 10 avahi-browse -prft _ssh._tcp 2>/dev/null | awk -F';' -v i="$i" '$1=="=" && $2==i && $3=="IPv4"{print $8}' | sort -u)
+            fi
+            for a in "${found[@]}"; do try_worker "$a" && { echo "$a"; return 0; }; done
+            found=()
+        done
+    done
+    return 1
+}
+
+connect_worker() {
+    step "Finding the other Spark"
+    local host='' user=$USER how=
+    if [ -n "$WORKER_ARG" ]; then
+        host=${WORKER_ARG##*@}; how="as given"
+        [[ $WORKER_ARG != *@* ]] || user=${WORKER_ARG%@*}
+    elif [ -f "$CONF/config" ] && (load_config; W true) 2>/dev/null; then
+        load_config; how="from the last run"
+    elif host=$(discover); then
+        how="answering on the QSFP cable"
+    else
+        warn "Nothing answered on the QSFP cable yet. That is normal before the link is set up."
+        [ -t 0 ] || die "The other Spark was not found." "Pass --worker USER@HOST."
+        local a; read -rp "      Its address on your normal network (like spark-1a2b.local): " a
+        [ -n "$a" ] || die "No address given."
+        host=${a##*@}; how="as given"; [[ $a != *@* ]] || user=${a%@*}
+    fi
+    [ -z "$host" ] || WORKER=$user@$host
+    ok "$WORKER ($how)"
+
+    mkdir -p -m 700 "$HOME/.ssh"
+    install -d -m 700 "$CONF"
+    [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C qwen-spark -f "$KEY"
+    if ! W true 2>/dev/null; then
+        confirm "      Log in there once to install an SSH key?" || die "Cancelled."
+        info "It may ask for the password of '${WORKER%@*}' on that Spark, this one time."
+        ssh-copy-id -i "$KEY.pub" -o HostKeyAlias=qwen-spark-worker -o StrictHostKeyChecking=accept-new \
+            -o "UserKnownHostsFile=$CONF/known_hosts" "$WORKER" >/dev/null 2>"$CONF/ssh-copy-id.log" ||
+            die "Could not log in to $WORKER." "$(tail -2 "$CONF/ssh-copy-id.log")" \
+                "If the user name differs there, pass --worker USER@HOST." \
+                "If it says the host key changed because that Spark was reinstalled, remove $CONF/known_hosts."
+        W true || die "The SSH key was installed, but $WORKER does not accept it."
+    fi
+    W mkdir -p .config/qwen-spark
+    W tee "$NODE_SCRIPT" <"$SELF" >/dev/null
+    ok "SSH works without a password"
+}
+
+# ---------------------------------------------------------------- checks
+
+declare -A H=() K=()   # facts of the head and of the worker
+probe_both() {
+    local k v image
+    image=$(sed -n 's/^ *image: //p' "$DIR/docker-compose.head.yaml" 2>/dev/null || true)
+    H=(); K=()
+    while IFS='=' read -r k v; do [ -z "$k" ] || H[$k]=$v; done < <(node head __probe "$image")
+    while IFS='=' read -r k v; do [ -z "$k" ] || K[$k]=$v; done < <(node worker __probe "$image")
+    [[ -n ${H[nets]:-} && -n ${K[nets]:-} ]] || die "Could not read the state of both Sparks."
+}
+
+check_node() {   # head|worker  GB needed for models
+    if [ "$1" = head ]; then local -n F=H; else local -n F=K; fi
+    local need=$2 n bad=()
+    [ "${F[arch]}" = aarch64 ] || bad+=("it is ${F[arch]}, not a DGX Spark")
+    [[ ${F[gpu]} == *GB10* ]] || bad+=("no GB10 GPU found (nvidia-smi says: ${F[gpu]:-nothing})")
+    [ "$LINK_ONLY" = 1 ] || case ${F[docker]} in
+        missing) bad+=("Docker is not installed") ;;
+        down) bad+=("Docker is not running: sudo systemctl enable --now docker") ;;
+    esac
+    [[ $LINK_ONLY = 1 || -n "${F[compose]}" ]] || bad+=("the Docker Compose plugin is missing: sudo apt install docker-compose-plugin")
+    [[ $LINK_ONLY = 1 || "${F[cdi]}" != missing ]] || bad+=("the NVIDIA container toolkit is missing")
+    [ "${F[ib]}" = ok ] || bad+=("/dev/infiniband is missing: no RDMA driver loaded")
+    for n in git rsync curl python3 openssl patch; do
+        [ -z "${F[need_$n]:-}" ] || bad+=("$n is missing: sudo apt install $n")
+    done
+    [[ $LINK_ONLY = 1 || "${F[image]}" = ok ]] || need=$((need + 28))
+    need=$((need - ${F[have_gb]})); [ $need -gt 0 ] || need=0
+    [ "${F[free_gb]}" -ge $need ] || bad+=("${F[free_gb]} GB of disk free, and about $need GB more is needed")
+    [ ${#bad[@]} -eq 0 ] || die "The $1 (${F[host]}) is not ready:" "${bad[@]/#/- }"
+    ok "$1: ${F[host]}, ${F[gpu]#GPU 0: }, ${F[free_gb]} GB free"
+}
+
+# ---------------------------------------------------------------- the link
+
+net_of() { python3 -I -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$1"; }
+
+free_subnets() {   # two /24s that overlap nothing either Spark knows
+    python3 -I - "${H[nets]} ${K[nets]}" <<'EOF'
+import ipaddress, sys
+used = []
+for t in sys.argv[1].split():
+    try: n = ipaddress.ip_network(t, strict=False)
+    except ValueError: continue
+    if n.prefixlen: used.append(n)
+out = []
+for base in ("192.168.%d.0/24", "10.213.%d.0/24", "172.29.%d.0/24"):
+    for i in range(177, 250):
+        n = ipaddress.ip_network(base % i)
+        if not any(n.overlaps(u) for u in used): out.append(str(n.network_address)[:-2])
+        if len(out) == 2: print(*out); sys.exit()
+sys.exit(1)
+EOF
+}
+
+# Chooses the cabled port, and decides per half what has to change. Sets
+# HPORT/WPORT, {H,W}_IP[0,1], and {H,W}_YAML when netplan is needed.
+plan_link() {
+    local p n hc kc subnets hi wi
+    HPORT='' WPORT=''; H_YAML=(); W_YAML=(); H_IP=(); W_IP=()
+    for p in f0 f1; do [ "${H[$p.up]}${K[$p.up]}" != 11 ] || { HPORT=$p; WPORT=$p; break; }; done
+    if [ -z "$HPORT" ]; then
+        for p in f0 f1; do
+            [ "${H[$p.up]}" = 0 ] || HPORT=$p
+            [ "${K[$p.up]}" = 0 ] || WPORT=$p
+        done
+        [[ -n $HPORT && -n $WPORT ]] || die "The QSFP cable shows no link." \
+            "head ports up: first=${H[f0.up]} second=${H[f1.up]}; worker: first=${K[f0.up]} second=${K[f1.up]}" \
+            "Reseat the cable at both ends. If it stays down, reboot both Sparks, then run this again."
+        warn "The cable is in different ports ($HPORT here, $WPORT there). NVIDIA recommends the same port on both."
+    fi
+    read -ra subnets <<<"$(free_subnets)"
+    [ ${#subnets[@]} -eq 2 ] || die "Found no free private subnets for the link."
+
+    local new y
+    for n in 0 1; do
+        hc=${H[$HPORT.$n.addr]}; kc=${K[$WPORT.$n.addr]}; new=
+        if [[ -n $hc && -n $kc && $(net_of "$hc") == "$(net_of "$kc")" && ${hc%/*} != "${kc%/*}" ]]; then
+            H_IP[n]=${hc%/*}; W_IP[n]=${kc%/*}
+        elif [[ -z $hc && -z $kc ]]; then
+            new=1; H_IP[n]=${subnets[n]}.1; W_IP[n]=${subnets[n]}.2
+        else
+            die "The link's addresses do not match on the two Sparks:" \
+                "head $(port_ifaces $HPORT | cut -d' ' -f$((n + 1))): ${hc:-none}" \
+                "worker $(port_ifaces $WPORT | cut -d' ' -f$((n + 1))): ${kc:-none}" \
+                "Remove them, or put both in one subnet (see /etc/netplan), then run this again."
+        fi
+        hi=$(port_ifaces $HPORT | cut -d' ' -f$((n + 1))); wi=$(port_ifaces $WPORT | cut -d' ' -f$((n + 1)))
+        y=$(link_yaml "$hi" "${H[$HPORT.$n.mtu]}" "${new:+${H_IP[n]}/24}"); [ -z "$y" ] || H_YAML+=("netplan=$y")
+        y=$(link_yaml "$wi" "${K[$WPORT.$n.mtu]}" "${new:+${W_IP[n]}/24}"); [ -z "$y" ] || W_YAML+=("netplan=$y")
+    done
+    HEAD_LINK_IP=${H_IP[0]} WORKER_LINK_IP=${W_IP[0]}
+}
+
+# Prints <file name part>:<base64 of a netplan file>, or nothing when nothing has
+# to change. One file per interface, and MTU-only changes in files of their own,
+# so a later run never drops an address that an earlier one set.
+link_yaml() {   # interface, current mtu, new address or ''
+    [[ -n $3 || $2 -lt 9000 ]] || return 0
+    local name=$1
+    [ -n "$3" ] || name=$1-mtu
+    printf '%s:' "$name"
+    {
+        printf '# Written by qwen-spark.\nnetwork:\n    version: 2\n    ethernets:\n        %s:\n            mtu: 9000\n' "$1"
+        [ -z "$3" ] || printf '            dhcp4: false\n            dhcp6: false\n            link-local: [ipv6]\n            addresses: [%s]\n' "$3"
+    } | base64 -w0
+}
+
+jumbo() { ping -c 1 -W 2 -M 'do' -s 8972 "$1" >/dev/null 2>&1; }
+
+tcp_check() {   # listener node, connecting node, listener's address
+    node "$1" __listen "$3" "$RDZV_PORT" & local pid=$!
+    local rc=0
+    node "$2" __connect "$3" "$RDZV_PORT" || rc=1
+    wait $pid 2>/dev/null || rc=1
+    return $rc
+}
+
+verify_link() {
+    local n i good
+    for n in 0 1; do
+        good=
+        for ((i = 0; i < 40; i++)); do
+            if jumbo "${W_IP[n]}"; then good=1; break; fi
+            sleep 2
+        done
+        [ -n "$good" ] || die "Large packets do not pass on half $((n + 1)) of the link (${H_IP[n]} to ${W_IP[n]})." \
+            "Check that both ends have their address and an MTU of 9000: ip -br addr; ip link"
+    done
+    # From here on, use the cable for everything.
+    WORKER=${WORKER%@*}@$WORKER_LINK_IP
+    for ((i = 0; i < 15; i++)); do W true 2>/dev/null && break; sleep 2; done
+    W true || die "The worker answers on the link, but not to SSH at $WORKER_LINK_IP."
+    save_config
+    ok "link: ${H_IP[0]} - ${W_IP[0]} and ${H_IP[1]} - ${W_IP[1]}, 9000-byte packets pass"
+}
+
+# ---------------------------------------------------------------- install
+
+compose_image() { sed -n 's/^ *image: //p' "$DIR/docker-compose.head.yaml"; }
+
+fetch_recipe() {
+    if [ ! -d "$DIR/.git" ]; then
+        [ ! -e "$DIR" ] || die "$DIR exists and is not a clone of the recipe." "Move it away, then run this again."
+        git clone -q "$RECIPE_REPO" "$DIR" || die "Could not download the recipe from GitHub." "Check this Spark's internet access, then run this again."
+    fi
+    [ -z "$(git -C "$DIR" status --porcelain -uno)" ] ||
+        die "$DIR has local changes." "Commit or stash them, then run this again: git -C $DIR status"
+    git -C "$DIR" cat-file -e "$RECIPE_COMMIT^{commit}" 2>/dev/null || git -C "$DIR" fetch -q origin
+    git -C "$DIR" -c advice.detachedHead=false checkout -q "$RECIPE_COMMIT"
+}
+
+write_env() {   # port -> .env text; the key only on the head
+    local port=$1 key=${2:-}
+    printf '# Written by qwen-spark.\nHEAD_LINK_IP=%s\nWORKER_LINK_IP=%s\nLINK_IFACE=%s\nLINK_HCAS=%s\n' \
+        "$HEAD_LINK_IP" "$WORKER_LINK_IP" "$(port_ifaces "$port" | cut -d' ' -f1)" "$(port_hcas "$port")"
+    [ -z "$key" ] || printf 'VLLM_API_KEY=%s\n' "$key"
+}
+
+api_key() { sed -n 's/^VLLM_API_KEY=\([^<]\)/\1/p' "$DIR/.env" 2>/dev/null | head -1 || true; }
+
+copy_to_worker() {
+    local rsh d
+    rsh=$(printf '%q ' ssh "${SSH_OPTS[@]}" -o BatchMode=yes -c aes128-gcm@openssh.com)
+    [ -z "$(W git -C "$DIR_NAME" status --porcelain -uno 2>/dev/null)" ] ||
+        die "$DIR_NAME on the worker has local changes." "Commit, stash or move them, then run this again."
+    W mkdir -p "$DIR_NAME/huggingface/hub"
+    rsync -a -e "$rsh" --exclude=/huggingface --exclude=/cache --exclude=/miaai --exclude=/.env \
+        "$DIR/" "$WORKER:$DIR_NAME/"
+    for d in "${SYNC_MODELS[@]}"; do
+        info "$d"
+        # -W: on this link, sending is faster than comparing.
+        rsync -aHW --partial --info=progress2 -e "$rsh" "$DIR/huggingface/hub/$d" "$WORKER:$DIR_NAME/huggingface/hub/"
+    done
+}
+
+cmd_install() {
+    [ "$(id -u)" != 0 ] || die "Run this as your normal user, not root." "It asks for sudo when it needs it."
+    [ -f "$SELF" ] || die "Save this script to a file first, then run the file."
+    connect_worker
+
+    step "Checking both Sparks"
+    probe_both
+    [ "${H[boot]}" != "${K[boot]}" ] || die "$WORKER is this same machine." "Pass the other Spark: --worker USER@HOST"
+    if [ "$LINK_ONLY" = 1 ]; then
+        check_node head 0; check_node worker 0
+        H[docker]=ok K[docker]=ok H[cdi]=ok K[cdi]=ok   # not needed for the link
+    else
+        check_node head 204       # download 134 + converted 70
+        check_node worker 136     # only what it serves from
+    fi
+    [ "${H[docker]}" != relogin ] || relaunch_in_docker_group
+    [ "${K[docker]}" != relogin ] || die "Docker on the worker refuses ${WORKER%@*} although it is in the docker group." "Reboot the worker, then run this again."
+    if [ "$LINK_ONLY" = 0 ] && [ -z "${H[running]}" ] && ss -Hltn 'sport = :8000' 2>/dev/null | grep -q .; then
+        die "Port 8000 on this Spark is already in use." "Stop what uses it (sudo ss -ltnp 'sport = :8000'), then run this again."
+    fi
+    plan_link
+
+    # Everything that needs root, collected so each machine asks once.
+    local hroot=() wroot=() plan=()
+    if [ "${H[docker]}" = group ]; then hroot+=("docker=$USER"); plan+=("head: add $USER to the docker group (which gives root-level access)"); fi
+    if [ "${K[docker]}" = group ]; then wroot+=("docker=${WORKER%@*}"); plan+=("worker: add ${WORKER%@*} to the docker group (which gives root-level access)"); fi
+    if [ "${H[cdi]}" = generate ]; then hroot+=(cdi=1); plan+=("head: generate the NVIDIA container device list"); fi
+    if [ "${K[cdi]}" = generate ]; then wroot+=(cdi=1); plan+=("worker: generate the NVIDIA container device list"); fi
+    if [ ${#H_YAML[@]} -gt 0 ]; then hroot+=("${H_YAML[@]}"); plan+=("head: configure the link (addresses or MTU)"); fi
+    if [ ${#W_YAML[@]} -gt 0 ]; then wroot+=("${W_YAML[@]}"); plan+=("worker: configure the link (addresses or MTU)"); fi
+
+    step "Plan"
+    local s
+    for s in "${plan[@]}"; do info "sudo   $s"; done
+    [ ${#plan[@]} -gt 0 ] || info "sudo   nothing to change"
+    if [ ${#plan[@]} -gt 0 ]; then info "       (if a firewall is active, traffic on the link ports is allowed too)"; fi
+    info "link   ${H_IP[0]} - ${W_IP[0]}, ${H_IP[1]} - ${W_IP[1]}"
+    if [ "$LINK_ONLY" = 0 ]; then
+    info "disk   up to 232 GB here and 164 GB on the worker; downloads resume"
+    info "serve  port 8000 on every interface of this Spark, protected by an API key"
+    [ "$WATCHDOG" = 0 ] || info "watch  a timer that restarts both halves if one restarts alone"
+    [ -z "${H[running]}${K[running]}" ] || info "note   the running model keeps serving until the last step, then restarts"
+    fi
+    [[ $LINK_ONLY = 1 && ${#plan[@]} -eq 0 ]] || confirm "Go ahead?" || die "Nothing was changed."
+    if [ ! -t 0 ] && [ ${#plan[@]} -gt 0 ]; then
+        { [ ${#hroot[@]} -eq 0 ] || sudo -n true 2>/dev/null; } && { [ ${#wroot[@]} -eq 0 ] || W sudo -n true 2>/dev/null; } ||
+            die "This needs sudo once, and there is no terminal to ask in. It has to:" "${plan[@]/#/- }" \
+                "On this Spark, run this in a terminal, then try again:" "${QWEN_SPARK_KEY:+QWEN_SPARK_KEY=$QWEN_SPARK_KEY }bash $SELF install --worker $WORKER"
+    fi
+
+    local hif wif
+    hif=$(port_ifaces "$HPORT" | tr ' ' ,); wif=$(port_ifaces "$WPORT" | tr ' ' ,)
+    if [ ${#wroot[@]} -gt 0 ]; then
+        info "sudo on the worker:"
+        Wtty sudo bash "$NODE_SCRIPT" __root "${wroot[@]}" "ifaces=$wif" || die "The worker's root step failed."
+    fi
+    if [ ${#hroot[@]} -gt 0 ]; then
+        info "sudo here:"
+        sudo bash "$SELF" __root "${hroot[@]}" "ifaces=$hif" || die "The root step on this Spark failed."
+    fi
+
+    step "Link"
+    verify_link
+    if ! tcp_check head worker "$HEAD_LINK_IP" || ! tcp_check worker head "$WORKER_LINK_IP"; then
+        if [ -n "${H[running]}${K[running]}" ]; then
+            info "the running model holds the test port; skipping the firewall check"
+        else
+            die "The Sparks can ping each other, but TCP is blocked on the link." \
+                "Allow it in the firewall on both, for example:" \
+                "sudo ufw allow in on ${hif%,*}; sudo ufw allow in on ${hif#*,}"
+        fi
+    fi
+    if [ "$LINK_ONLY" = 1 ]; then ok "the link is ready"; return 0; fi
+    # The group applies to new sessions only. Everything done so far is skipped
+    # on the way back here.
+    [ "${H[docker]}" != group ] || relaunch_in_docker_group
+
+    step "Recipe and models"
+    fetch_recipe
+    local image; image=$(compose_image)
+    mkdir -p "$DIR/huggingface"
+    # Each Spark pulls the image itself: that is what keeps its pinned digest.
+    info "the worker pulls the image in the background"
+    W docker pull -q "$image" >"$CONF/worker-pull.log" 2>&1 & local pull=$!
+    trap 'kill '$pull' 2>/dev/null || true' EXIT
+
+    if [ -n "${HF_TOKEN:-}" ]; then (umask 077; printf %s "$HF_TOKEN" >"$DIR/huggingface/token"); fi
+    local try
+    for try in 1 2 3 4 5; do
+        (cd "$DIR" && ./build.sh download) && break
+        [ $try -lt 5 ] || die "The download keeps failing." \
+            "Run this again to resume it. If Hugging Face answered 401 or 403, accept the model's" \
+            "terms on its page and run again with HF_TOKEN=... set."
+        warn "Download interrupted; resuming (try $((try + 1)) of 5)"; sleep 10
+    done
+    [ -z "${HF_TOKEN:-}" ] || rm -f "$DIR/huggingface/token"
+    node_gpu "$image" || die "Containers on this Spark cannot use the GPU." \
+        "Try: sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"
+    (cd "$DIR" && ./build.sh fp8dense overlay template)
+    node_own "$image"
+
+    step "Copying to the worker over the cable"
+    wait $pull || die "The worker could not pull the image:" "$(tail -3 "$CONF/worker-pull.log")" "It needs internet access for this one step."
+    trap - EXIT
+    Wnode __gpu "$image" || die "Containers on the worker cannot use the GPU." \
+        "On the worker, try: sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"
+    Wnode __own "$image"
+    copy_to_worker
+    local key; key=${QWEN_SPARK_API_KEY:-$(api_key)}; [ -n "$key" ] || key=$(openssl rand -hex 32)
+    (umask 077; write_env "$HPORT" "$key" >"$DIR/.env"); chmod 600 "$DIR/.env"
+    write_env "$WPORT" | W bash -c "umask 077; cat >$DIR_NAME/.env"
+    ok "both Sparks have the same files"
+
+    local n
+    for n in head worker; do
+        node $n __gid >/dev/null || die "The $n has no RoCE v2 address on both halves of the link." \
+            "Run: ip -br addr, and check that both link interfaces have an address."
+    done
+    ok "RDMA is ready on both halves of the link"
+
+    if ! [ "$SELF" -ef "$HOME/.local/bin/qwen-spark" ]; then install -D -m 755 "$SELF" "$HOME/.local/bin/qwen-spark"; fi
+
+    bring_up
+    if [ "$WATCHDOG" = 1 ]; then cmd_watchdog on; fi
+    cmd_test
+    step "Ready"
+    info "API      http://$(lan_ip):8000/v1   model: $MODEL"
+    info "Key      in $DIR/.env"
+    info "Next     qwen-spark clients     settings for your coding agent"
+    [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || info "         (open a new terminal, or run it as ~/.local/bin/qwen-spark)"
+}
+
+relaunch_in_docker_group() {
+    [ -z "${QWEN_SPARK_RELAUNCHED:-}" ] || die "Docker still refuses $USER." "Log out and in again (or reboot), then run this again."
+    command -v sg >/dev/null || die "Log out and in again so the docker group applies, then run this again."
+    info "restarting with the docker group active"
+    local a=(install --yes); [ "$WATCHDOG" = 1 ] || a+=(--no-watchdog)
+    save_config
+    QWEN_SPARK_RELAUNCHED=1 exec sg docker -c "$(printf '%q ' bash "$SELF" "${a[@]}")"
+}
+
+lan_ip() { ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | grep . || hostname; }
+
+# ---------------------------------------------------------------- running it
+
+healthy() { [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://localhost:8000/health)" = 200 ]; }
+
+take_lock() { exec 9>"$CONF/lock"; flock "$@" 9 || return 1; }
+
+both() {   # recreate|stop, on both at once
+    local rc=0
+    Wnode __compose worker "$1" 9>&- & local pid=$!
+    node head __compose head "$1" 9>&- || rc=1
+    wait $pid || rc=1
+    return $rc
+}
+
+record_pair() { printf '%s %s %s\n' "$(node_state | cut -d' ' -f1)" "$(Wnode __state | cut -d' ' -f1)" "$1" >"$CONF/pair"; }
+
+explain_failure() {   # head|worker
+    local log hint=''
+    log=$(node "$1" __tail 60 2>&1 || true)
+    printf '\n%s\n' "$log" | tail -40 >&2
+    if grep -qiE 'out of memory|No available memory|insufficient.*memory' <<<"$log"; then
+        hint="It ran out of memory. Close whatever else uses the GPU or a lot of RAM on both Sparks."
+    elif grep -qiE 'ibv_|NCCL WARN|GID|Connection (refused|timed out)' <<<"$log"; then
+        hint="This looks like the link. Run 'qwen-spark install' again: it checks the link first."
+    fi
+    both stop >/dev/null 2>&1 || true
+    echo down >"$CONF/desired"
+    die "The $1 stopped while starting. Its last lines are above; both halves are stopped now." ${hint:+"$hint"}
+}
+
+bring_up() {
+    step "Starting both Sparks"
+    local n mem t0=$SECONDS s
+    for n in head worker; do
+        mem=$(node $n __mem)
+        [ -z "$mem" ] || [ "$mem" -ge 100 ] || {
+            warn "The $n has only $mem GB of memory free; the model needs about 100 GB."
+            confirm "      Start anyway?" || die "Not started." "Free some memory, then run: qwen-spark start"
+        }
+    done
+    take_lock -w 120 || die "The watchdog is busy." "Try again in a minute."
+    echo up >"$CONF/desired"
+    both recreate || die "Docker could not start both halves."
+    info "loading usually takes 5 to 11 minutes"
+    until healthy; do
+        [ $((SECONDS - t0)) -lt "$START_TIMEOUT" ] || {
+            warn "Not ready after $((START_TIMEOUT / 60)) minutes."; explain_failure head; }
+        for n in head worker; do
+            # Any restart now means a crash, and the other half is then stuck.
+            s=$(node $n __state) || continue
+            [[ $s == *" 0 true" ]] || explain_failure $n
+        done
+        printf '      %3d:%02d  %s\n' $(((SECONDS - t0) / 60)) $(((SECONDS - t0) % 60)) \
+            "$(node_tail 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-100)"
+        sleep "${QWEN_SPARK_POLL:-15}"
+    done
+    record_pair 0
+    exec 9>&-
+    ok "serving after $(((SECONDS - t0) / 60)) min $(((SECONDS - t0) % 60)) s"
+}
+
+node_tail() { docker logs --tail "$1" "$NAME" 2>&1; }
+
+node_mem() {   # nothing when our container is up: its memory comes back
+    [ -z "$(docker ps -q -f "name=^$NAME\$")" ] || return 0
+    awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo
+}
+
+cmd_stop() {
+    take_lock -w 120 || die "The watchdog is busy." "Try again in a minute."
+    echo down >"$CONF/desired"
+    both stop || die "Could not stop both halves." "See: qwen-spark status"
+    ok "stopped on both Sparks"
+}
+
+cmd_remove() {
+    cmd_watchdog off
+    take_lock -w 120 || die "The watchdog is busy." "Try again in a minute."
+    echo down >"$CONF/desired"
+    both down || die "Could not remove both containers." "See: qwen-spark status"
+    ok "containers removed on both Sparks; the models stay in ~/$DIR_NAME"
+}
+
+cmd_status() {
+    local h w
+    h=$(node_state); w=$(Wnode __state 2>/dev/null || echo unreachable)
+    show() {
+        case $2 in
+            missing) warn "$1: no container" ;;
+            unreachable) warn "$1: cannot be reached at $WORKER" ;;
+            *true) ok "$1: up since $(cut -d. -f1 <<<"$2" | tr T ' ') UTC" ;;
+            *) warn "$1: stopped" ;;
+        esac
+    }
+    show head "$h"; show worker "$w"
+    if healthy; then ok "API: healthy"; else warn "API: not answering (loading takes 5 to 11 minutes)"; fi
+    if systemctl --user is-active -q qwen-spark-watchdog.timer 2>/dev/null; then ok "watchdog: on"; else info "watchdog: off"; fi
+    if [ -f "$CONF/pair" ] && [ "$(cut -d' ' -f3 "$CONF/pair")" -ge 3 ]; then
+        warn "The watchdog gave up after 3 restarts. See 'qwen-spark logs', then 'qwen-spark restart'."
+    fi
+    healthy || exit 1
+}
+
+cmd_test() {
+    step "Testing"
+    local m missing=() log
+    healthy || die "The API is not answering." "See: qwen-spark status"
+    VLLM_API_KEY=$(api_key) python3 -I - "$MODEL" <<'EOF' || die "The test failed." "See: qwen-spark logs"
+import json, os, sys, time, urllib.request
+model, key = sys.argv[1], os.environ["VLLM_API_KEY"]
+def ask(**body):
+    r = urllib.request.Request("http://localhost:8000/v1/chat/completions",
+        json.dumps({"model": model, **body}).encode(),
+        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    t = time.time()
+    with urllib.request.urlopen(r, timeout=600) as f: out = json.load(f)
+    return out, time.time() - t
+off = {"chat_template_kwargs": {"enable_thinking": False}, "temperature": 0}
+prompt = [{"role": "user", "content": "Write a Python LRU cache class with type hints and unit tests. Code only."}]
+try:
+    ask(messages=prompt, max_tokens=400, **off)            # the first run is cold
+    out, dt = ask(messages=prompt, max_tokens=800, **off)
+    if not (out["choices"][0]["message"].get("content") or "").strip(): sys.exit("      empty answer")
+    print(f"  ok  code: {out['usage']['completion_tokens'] / dt:.0f} tokens/s for one request")
+    tool = {"type": "function", "function": {"name": "read_file", "description": "Read a file",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}
+    out, _ = ask(messages=[{"role": "user", "content": "Use the tool to read src/main.py"}], tools=[tool], max_tokens=400, **off)
+    calls = out["choices"][0]["message"].get("tool_calls") or []
+    if not calls or "main.py" not in json.loads(calls[0]["function"]["arguments"]).get("path", ""):
+        sys.exit(f"      no usable tool call: {json.dumps(out['choices'][0])[:400]}")
+    print("  ok  tool call, as coding agents use them")
+except Exception as e:
+    sys.exit(f"      {type(e).__name__}: {e}")
+EOF
+    # A patch that is not live makes it slower, not wrong: warn only.
+    log=$(docker logs "$NAME" 2>&1 || true)
+    for m in 'RoCEnante all-reduce is live' 'RoCEnante all-gather is live' 'FP8 weight-only HyperConnection' \
+             'nvfp4 copy of the lm_head' 'QSA ring capacity'; do
+        grep -qF "$m" <<<"$log" || missing+=("$m")
+    done
+    if [ ${#missing[@]} -eq 0 ]; then ok "all of the recipe's speed patches are live"
+    else warn "Not seen in the head's log, so it may run slower than it could:"; printf '      - %s\n' "${missing[@]}" >&2; fi
+}
+
+cmd_clients() {
+    local url key; url=http://$(lan_ip):8000; key=$(api_key)
+    cat <<EOF
+These contain your API key.
+
+${B}Claude Code${N}
+  export ANTHROPIC_BASE_URL=$url
+  export ANTHROPIC_AUTH_TOKEN=$key
+  export ANTHROPIC_DEFAULT_OPUS_MODEL=$MODEL
+  export ANTHROPIC_DEFAULT_SONNET_MODEL=$MODEL
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL=$MODEL
+  claude
+
+${B}Codex${N}  (~/.codex/config.toml, with: export VLLM_API_KEY=$key)
+  model = "$MODEL"
+  model_provider = "spark"
+  [model_providers.spark]
+  name = "DGX Spark"
+  base_url = "$url/v1"
+  env_key = "VLLM_API_KEY"
+  wire_api = "responses"
+
+${B}OpenCode${N}  (opencode.json)
+  {
+    "\$schema": "https://opencode.ai/config.json",
+    "model": "spark/$MODEL",
+    "provider": {
+      "spark": {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "DGX Spark",
+        "options": { "baseURL": "$url/v1", "apiKey": "$key" },
+        "models": { "$MODEL": { "limit": { "context": 262144, "output": 32768 } } }
+      }
+    }
+  }
+
+${B}Aider${N}
+  export OPENAI_API_BASE=$url/v1
+  export OPENAI_API_KEY=$key
+  aider --model openai/$MODEL
+
+${B}Anything OpenAI-compatible${N}
+  base URL $url/v1    model $MODEL    key as above
+EOF
+}
+
+# ---------------------------------------------------------------- watchdog
+
+# When one half restarts alone, the other does not always notice and the pair
+# stays down. So: one start time changed and the other did not -> restart both.
+# Three restarts without a healthy spell in between, and it leaves it alone.
+watchdog_tick() {
+    [ "$(cat "$CONF/desired" 2>/dev/null)" = up ] || exit 0
+    take_lock -n || exit 0
+    local h w oh='' ow='' tries=0 age why=''
+    W true 2>/dev/null || { echo "worker unreachable; waiting"; exit 0; }
+    h=$(node_state); w=$(Wnode __state)
+    # Docker restarts what crashed. What is stopped or gone was taken down by
+    # someone, maybe to run another model.
+    [[ $h == *true && $w == *true ]] || { echo "stopped or removed by hand; leaving it alone"; exit 0; }
+    h=${h%% *}; w=${w%% *}
+    [ ! -f "$CONF/pair" ] || read -r oh ow tries <"$CONF/pair"
+    if healthy && [[ $h == "$oh" && $w == "$ow" ]]; then
+        [ "$tries" = 0 ] || echo "$h $w 0" >"$CONF/pair"
+        exit 0
+    fi
+    if [[ $h != "$oh" && $w == "$ow" ]]; then why="the head restarted alone"
+    elif [[ $h == "$oh" && $w != "$ow" ]]; then why="the worker restarted alone"
+    elif [[ $h != "$oh" ]]; then echo "$h $w $tries" >"$CONF/pair"; echo "both restarted; waiting"; exit 0
+    else
+        age=$(($(date +%s) - $(date -d "$h" +%s 2>/dev/null || echo 0)))
+        [ $age -lt "$START_TIMEOUT" ] || why="unhealthy for too long"
+    fi
+    [ -n "$why" ] || exit 0
+    if [ "$tries" -ge 3 ]; then echo "$why, but 3 restarts did not help; giving up"; exit 0; fi
+    echo "$why; restarting both"
+    both recreate || true
+    record_pair $((tries + 1))
+}
+
+cmd_watchdog() {
+    local u=$HOME/.config/systemd/user
+    case ${1:-} in
+        on)
+            [ -x "$HOME/.local/bin/qwen-spark" ] || install -D -m 755 "$SELF" "$HOME/.local/bin/qwen-spark"
+            mkdir -p "$u"
+            # The docker group may be newer than the user's systemd session: sg
+            # makes it apply either way.
+            cat >"$u/qwen-spark-watchdog.service" <<'EOF'
+[Unit]
+Description=Restart both halves of Qwen3.8-Flash-Next when one restarts alone
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sg docker -c "%h/.local/bin/qwen-spark __watchdog"
+EOF
+            cat >"$u/qwen-spark-watchdog.timer" <<'EOF'
+[Unit]
+Description=Check Qwen3.8-Flash-Next every two minutes
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+OnActiveSec=2min
+[Install]
+WantedBy=timers.target
+EOF
+            # Lingering lets it run after a reboot without a login.
+            if systemctl --user daemon-reload && systemctl --user enable -q --now qwen-spark-watchdog.timer &&
+                { loginctl enable-linger 2>/dev/null || sudo loginctl enable-linger "$USER"; }; then
+                ok "watchdog: on"
+            else warn "The watchdog could not be turned on. The model runs without it."; fi ;;
+        off)
+            systemctl --user disable -q --now qwen-spark-watchdog.timer 2>/dev/null || true
+            rm -f "$u"/qwen-spark-watchdog.{service,timer}
+            systemctl --user daemon-reload || true
+            ok "watchdog: off" ;;
+        *) die "Usage: qwen-spark watchdog on|off" ;;
+    esac
+}
+
+# ---------------------------------------------------------------- main
+
+SELF=$(readlink -f "${BASH_SOURCE[0]:-$0}")
+cmd=install
+case ${1:-} in '' | --worker* | --yes | --no-watchdog) ;; *) cmd=$1; shift ;; esac
+
+case $cmd in
+    __probe) node_probe "$@"; exit ;;
+    __root) node_root "$@"; exit ;;
+    __compose) node_compose "$@"; exit ;;
+    __state) node_state; exit ;;
+    __listen) node_listen "$@"; exit ;;
+    __connect) node_connect "$@"; exit ;;
+    __own) node_own "$@"; exit ;;
+    __gpu) node_gpu "$@"; exit ;;
+    __mem) node_mem; exit ;;
+    __tail) node_tail "$@"; exit ;;
+    __gid) . "$DIR/.env"; exec "$DIR/roce/roce-gid-index.sh" "${LINK_HCAS%,*}" "${LINK_HCAS#*,}" ;;
+    -h | --help | help) usage; exit ;;
+esac
+
+args=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --worker) WORKER_ARG=${2:?--worker needs an address}; shift ;;
+        --worker=*) WORKER_ARG=${1#*=} ;;
+        --yes) ASSUME_YES=1 ;;
+        --no-watchdog) WATCHDOG=0 ;;
+        -*) usage >&2; die "Unknown option: $1" ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+
+# A session older than the docker group membership: apply the group to this run.
+if [[ $cmd != install && $cmd != link ]] && [ -z "${QWEN_SPARK_RELAUNCHED:-}" ] && ! docker info >/dev/null 2>&1 &&
+    id -nG "$(id -un)" | grep -qw docker && ! id -nG | grep -qw docker && command -v sg >/dev/null; then
+    yes=(); [ "$ASSUME_YES" = 0 ] || yes=(--yes)
+    QWEN_SPARK_RELAUNCHED=1 exec sg docker -c "$(printf '%q ' bash "$SELF" "$cmd" "${args[@]}" "${yes[@]}")"
+fi
+
+case $cmd in
+    install) cmd_install ;;
+    link) LINK_ONLY=1; cmd_install ;;
+    status) load_config; cmd_status ;;
+    start) load_config; if healthy; then ok "already serving"; else bring_up; fi ;;
+    restart) load_config; bring_up ;;
+    stop) load_config; cmd_stop ;;
+    remove) load_config; cmd_remove ;;
+    test) load_config; cmd_test ;;
+    clients) load_config; cmd_clients ;;
+    watchdog) load_config; cmd_watchdog "${args[@]}" ;;
+    __watchdog) load_config; watchdog_tick ;;
+    logs)
+        load_config
+        if [ "${args[0]:-}" = worker ]; then W docker logs -f --tail 100 "$NAME"; else docker logs -f --tail 100 "$NAME"; fi ;;
+    *) usage >&2; die "Unknown command: $cmd" ;;
+esac

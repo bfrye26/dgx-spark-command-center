@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from .config import load_config
 from .executor import Node, nodes_from_config as _nodes
 from .manifests import Catalog
-from .native_workloads import known_gpu_workloads, stop_known_gpu_workloads
+from .native_workloads import PAIR_WORKLOADS, known_gpu_workloads, stop_known_gpu_workloads
 from .planner import plan_install
 from .registry import Registry
 from .record_utils import canonical_container_records
@@ -25,7 +25,7 @@ AUTO_PROFILES = {
 
 
 def is_automatic(profile_id: str) -> bool:
-    return profile_id in AUTO_PROFILES
+    return profile_id in AUTO_PROFILES or bool(Catalog().profiles.get(profile_id, {}).get("automatic"))
 
 
 def _desired(profile_id: str, nodes: list[Node], creative_choice: str | None = None):
@@ -63,6 +63,14 @@ def _desired(profile_id: str, nodes: list[Node], creative_choice: str | None = N
         out = [{"node": nodes[0].name, "workload": "qwen38-vllm-single"}]
         out.extend({"node": n.name, "workload": "qwen-image21-comfyui"} for n in nodes[1:])
         return out
+    # Newer profiles say it all in their manifest: "automatic": true, and one
+    # assignment per Spark, or a single one with "node": "cluster".
+    profile = Catalog().profiles.get(profile_id) or {}
+    if profile.get("automatic"):
+        assignments = profile["assignments"]
+        if assignments[0].get("node") == "cluster":
+            return [{"node": "cluster", "workload": assignments[0]["workload"]}]
+        return [{"node": n.name, "workload": a.get("workload")} for n, a in zip(nodes, assignments)]
     raise RuntimeError(f"No automatic deployment mapping exists for {profile_id}")
 
 
@@ -177,7 +185,7 @@ def _restore_previous(snapshot, cfg, runtime_before=None):
         if runtime_before:
             if is_cluster_record:
                 had_distributed = any(
-                    any(str(name).startswith("node-") for name in workloads)
+                    any(str(name).startswith("node-") or name in PAIR_WORKLOADS for name in workloads)
                     for workloads in runtime_before.values()
                 )
                 if not had_distributed:

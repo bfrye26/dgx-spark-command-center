@@ -1,6 +1,25 @@
-# DGX Spark Command Center 5.2
+# DGX Spark Command Center 5.3
 
 Version 5 turns the V4 resource, workload and workflow foundations into a broader operations platform for DGX Spark clusters. V5 adds Automation Engine 2.0, durable events and external notifications, universal service templates with gateway routing, and a guided component-aware image model installer.
+
+
+## V5.3 two-Spark models
+
+Five current models can run split across a pair of DGX Sparks, each with a profile on the **Profiles** page:
+
+| Profile | Model | One-time setup, in a terminal on the controller |
+|---|---|---|
+| `two-spark-qwen4-flare` | Qwen4-35B-A3B on NVIDIA Hyperflare | `flare-pair setup qwen4` |
+| `two-spark-muse-flare` | Meta Muse Glimmer 1.5 on NVIDIA Hyperflare | `flare-pair setup muse` |
+| `two-spark-flash-next` | Qwen3.8-Flash-Next on vLLM | `qwen-spark link` |
+| `two-spark-glm` | GLM 5.3 Flash on TensorFold | `mia-pair setup` |
+| `two-spark-deepseek` | DeepSeek V4.1 Flash 1214 on TensorFold | `mia-pair setup` |
+
+The setup scripts are in `~/.local/share/dgx-spark-command-center/app/recipes/`; run them with `bash`, for example `bash ~/.local/share/dgx-spark-command-center/app/recipes/flare-pair setup qwen4`. See [recipes/README.md](recipes/README.md) for disk space, licenses and what each script changes.
+
+Qwen4-35B-A3B on Hyperflare has been run on a real pair. The other new models have only been tested in simulation, so treat them as candidates.
+
+`dgx-spark install sparkdash` adds [sparkDash](https://github.com/MiaAI-Lab/sparkDash) for live tokens per second, memory, temperature and link health. Its access token is `sparkdash_token` in `~/.config/dgx-spark-command-center/secrets.json`.
 
 
 ## V5.2 version-aware upgrades
@@ -12,8 +31,8 @@ V5.2 adds a single transactional upgrade engine shared by the Linux package scri
 For an existing installation, extract the new release on the controller and run:
 
 ```bash
-unzip -o dgx-spark-command-center-v5.2.2.zip
-cd dgx-spark-command-center-v5.2.2
+unzip -o dgx-spark-command-center-v5.3.0.zip
+cd dgx-spark-command-center-v5.3.0
 ./upgrade --check
 ./upgrade
 ```
@@ -35,7 +54,7 @@ From Windows PowerShell, V5.2 can perform the same flow without manually copying
 
 ```powershell
 .\windows\upgrade-command-center.ps1 `
-  -Package .\dgx-spark-command-center-v5.2.2.zip `
+  -Package .\dgx-spark-command-center-v5.3.0.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME
 ```
@@ -216,8 +235,8 @@ Guided playbooks are kept separate from managed services. Preparing a guided rec
 Requirements are DGX OS, Docker with NVIDIA GPU access, Python 3.10+, Git, SSH, curl, systemd user services, and at least 10 GB free in the home filesystem.
 
 ```bash
-unzip -o dgx-spark-command-center-v5.2.2.zip
-cd dgx-spark-command-center-v5.2.2
+unzip -o dgx-spark-command-center-v5.3.0.zip
+cd dgx-spark-command-center-v5.3.0
 chmod +x install.sh
 ./install.sh
 ```
@@ -261,7 +280,7 @@ The included PowerShell deployment helper can also upload/install a release:
 
 ```powershell
 .\windows\send-to-sparks.ps1 `
-  -ZipPath .\dgx-spark-command-center-v5.2.2.zip `
+  -ZipPath .\dgx-spark-command-center-v5.3.0.zip `
   -Controller 192.168.1.100 `
   -UserName YOUR_USERNAME
 ```

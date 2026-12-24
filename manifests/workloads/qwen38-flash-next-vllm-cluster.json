@@ -1,0 +1,57 @@
+{
+  "id": "qwen38-flash-next-vllm-cluster",
+  "name": "Qwen3.8-Flash-Next across two Sparks",
+  "category": "llm",
+  "maturity": "candidate",
+  "recommended": true,
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "cluster_max_sparks": 2,
+  "backends": [
+    "vLLM",
+    "DFlash 2",
+    "RoCE"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "nvidia/Qwen3.8-Flash-Next-NVFP4"
+  ],
+  "intents": [
+    "coding",
+    "chat",
+    "vision",
+    "large_llm"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "recipe_cluster",
+  "recipe": {
+    "script": "qwen-spark",
+    "port": 8000,
+    "served_model": "qwen3.8-flash-next",
+    "containers": [
+      "qwen38-flash-next"
+    ],
+    "install": [
+      "install",
+      "--yes",
+      "--worker",
+      "{worker}"
+    ],
+    "start": [
+      "start",
+      "--yes"
+    ]
+  },
+  "summary": "The largest coding model here: one model split over both Sparks, with speculative decoding and RDMA all-reduce.",
+  "notes": [
+    "Drives the pinned WeCodePixels recipe through recipes/qwen-spark.",
+    "First run downloads about 135 GB once and copies it to the second Spark over the cable."
+  ]
+}

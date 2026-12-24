@@ -1,0 +1,52 @@
+{
+  "id": "muse-glimmer-15-tensorfold",
+  "name": "Meta Muse Glimmer 1.5 on TensorFold",
+  "category": "llm",
+  "maturity": "candidate",
+  "recommended": false,
+  "min_sparks": 1,
+  "max_sparks": 1,
+  "backends": [
+    "TensorFold"
+  ],
+  "interfaces": [
+    "api"
+  ],
+  "models": [
+    "meta-models/Muse-Glimmer-1.5-30B-NVFP4"
+  ],
+  "intents": [
+    "chat",
+    "coding",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "script_recipe",
+  "recipe": {
+    "repo": "https://github.com/MiaAI-Lab/Muse-Glimmer-1.5-DGX-Spark.git",
+    "commit": "85b03b3de0be1b654b8d3e230f13cfd498602576",
+    "start": [
+      "./start.sh",
+      "restart"
+    ],
+    "api_key_file": ".cache/muse-glimmer-tensorfold/api.key",
+    "env": {
+      "RUNTIME": "docker",
+      "API_KEY": "1",
+      "PORT": "8000"
+    },
+    "container": "muse-glimmer-1.5-tf",
+    "port": 8000,
+    "served_model": "Muse-Glimmer-1.5"
+  },
+  "summary": "The same Meta model on MiaAI-Lab's TensorFold engine: 1M context for eight streams at once.",
+  "notes": [
+    "One Spark per copy. For two Sparks, run one on each behind the gateway.",
+    "The first start builds the engine image, which takes a while and pulls NVIDIA's large PyTorch base image."
+  ]
+}

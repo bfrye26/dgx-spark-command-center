@@ -1,0 +1,20 @@
+{
+  "id": "two-spark-muse-flare",
+  "name": "Two-Spark Muse Glimmer 1.5 (Flare)",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "node": "cluster",
+      "workload": "muse-glimmer-15-flare-cluster",
+      "notes": "Both Sparks, one model"
+    }
+  ],
+  "guided_workloads": [
+    "muse-glimmer-15-flare-cluster"
+  ],
+  "notes": [
+    "Meta's model split over both Sparks."
+  ]
+}

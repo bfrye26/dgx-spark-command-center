@@ -1,0 +1,177 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# mia-pair: MiaAI-Lab's two-Spark TensorFold recipes (DeepSeek V4.1 Flash 1214,
+# GLM 5.3 Flash), pinned to a commit and run unmodified through their own
+# start.sh and stop.sh. This fills in the second Spark, the link, the API key,
+# the downloads and a disk check. Run it on the head, next to qwen-spark.
+set -Eeuo pipefail
+
+MODELS="deepseek glm"
+model() {
+    case $1 in
+        deepseek)
+            TITLE="DeepSeek V4.1 Flash 1214" NAME=DeepSeek-V4.1-Flash-1214 HEAD_GB=600 WORKER_GB=300
+            URL=https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks.git
+            COMMIT=1035d447827b390a0c5e188dbb744d1b74265940
+            WEIGHTS=Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw ;;
+        glm)
+            TITLE="GLM 5.3 Flash" NAME=GLM-5.3-Flash HEAD_GB=220 WORKER_GB=220 WEIGHTS=
+            URL=https://github.com/MiaAI-Lab/GLM-5.3-Flash-DGX-Sparks-1104.git
+            COMMIT=6c55c20da31a02d6d381a268fa42f8a9ebe0c5d2 ;;
+        *) die "Unknown model: $1" "Choose one of: $MODELS" ;;
+    esac
+    DIR=$HOME/.local/share/mia-pair/$(basename "$URL" .git)
+}
+
+CONF=$HOME/.config/mia-pair
+PAIR_CONF=$HOME/.config/qwen-spark
+PORT=8000
+ASSUME_YES=0
+WORKER_ARG=()
+
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' R=$'\e[31m' N=$'\e[0m'; else B='' G='' R='' N=''; fi
+step() { printf '\n%s== %s%s\n' "$B" "$*" "$N"; }
+ok()   { printf '%s  ok%s  %s\n' "$G" "$N" "$*"; }
+info() { printf '      %s\n' "$*"; }
+die()  { printf '\n%sSTOP%s  %s\n' "$R" "$N" "$1" >&2; shift; [ $# -eq 0 ] || printf '      %s\n' "$@" >&2; exit 1; }
+trap '[ "$BASH_SUBSHELL" != 0 ] || printf "\n%sSTOP%s  Unexpected failure at line %s\n" "$R" "$N" "$LINENO" >&2' ERR
+
+usage() {
+    cat <<EOF
+Usage: mia-pair COMMAND [MODEL]        (on the head Spark)
+
+  setup             Find the other Spark and set up SSH and the link. Once.
+  start MODEL       Download what is missing, build, and serve on port $PORT.
+  stop | status | logs
+  dry-run MODEL     The recipe's own preview of what it would launch.
+
+Models, with the free disk a first start needs (head / worker):
+  deepseek          DeepSeek V4.1 Flash 1214     600 GB / 300 GB
+  glm               GLM 5.3 Flash                220 GB / 220 GB
+
+GLM starts with the drafter that has no usage limits. DRAFTER=dflash2 is faster,
+and licensed for non-commercial use only.
+Options: --worker [USER@]HOST and --yes, for setup.
+EOF
+}
+
+# The recipes call plain 'ssh WORKER'. A host entry gives that name the key and
+# the link address, without touching anything else in the user's SSH setup.
+load_pair() {
+    [ -f "$PAIR_CONF/config" ] || die "This needs its one-time setup first." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup"
+    # shellcheck source=/dev/null
+    . "$PAIR_CONF/config"
+    KEY=${QWEN_SPARK_KEY:-$KEY}
+    local c=$HOME/.ssh/config inc="Include $CONF/ssh_config"
+    mkdir -p "$CONF"; chmod 700 "$CONF"
+    cat >"$CONF/ssh_config" <<EOF
+Host spark-pair
+    HostName $WORKER_LINK_IP
+    User ${WORKER%@*}
+    IdentityFile $KEY
+    IdentitiesOnly yes
+    HostKeyAlias qwen-spark-worker
+    UserKnownHostsFile $PAIR_CONF/known_hosts
+EOF
+    chmod 600 "$CONF/ssh_config"
+    # Include has to come before the first Host entry to apply everywhere.
+    if ! grep -qxF "$inc" "$c" 2>/dev/null; then
+        { printf '%s\n' "$inc"; cat "$c" 2>/dev/null || true; } >"$c.mia-pair"
+        chmod 600 "$c.mia-pair"; mv "$c.mia-pair" "$c"
+    fi
+    ssh -o BatchMode=yes spark-pair true || die "The other Spark does not answer on the link." "Run in a terminal on this Spark: bash $(readlink -f "$0") setup"
+}
+
+recipe_env() {
+    if [ -n "${QWEN_SPARK_API_KEY:-}" ]; then (umask 077; printf '%s\n' "$QWEN_SPARK_API_KEY" >"$CONF/api.key")
+    elif [ ! -s "$CONF/api.key" ]; then (umask 077; openssl rand -hex 32 >"$CONF/api.key"); fi
+    export WORKER=spark-pair FABRIC_PEER=$WORKER_LINK_IP PORT
+    # Both recipes serve without a key unless told otherwise.
+    export API_KEY=1 API_KEY_FILE=$CONF/api.key TENSORFOLD_API_KEY
+    TENSORFOLD_API_KEY=$(cat "$CONF/api.key")
+    export DRAFTER=${DRAFTER:-mtp}
+    # The authors' own served settings for GLM: free at 1-4 streams, more room above.
+    if [ "$NAME" = GLM-5.3-Flash ]; then export PARALLEL=${PARALLEL:-8} HEAD=${HEAD:-q8}; fi
+    PATH=$HOME/.local/share/mia-pair/venv/bin:$PATH
+}
+
+get_recipe() {
+    [ -d "$DIR/.git" ] || git clone -q "$URL" "$DIR" || die "Could not download the recipe from GitHub."
+    git -C "$DIR" cat-file -e "$COMMIT^{commit}" 2>/dev/null || git -C "$DIR" fetch -q origin
+    git -C "$DIR" -c advice.detachedHead=false checkout -q "$COMMIT"
+}
+
+check_disk() {   # only before the first successful start
+    [ ! -f "$CONF/ready-$1" ] || return 0
+    local h w
+    h=$( (df -BG --output=avail "$HOME"; du -sBG "$HOME/models/hf/$(basename "${WEIGHTS:-none}")" "$HOME/.cache/huggingface" 2>/dev/null || true) | tr -dc '0-9\n\t ' | awk '{s+=$1} END{print s+0}')
+    w=$(ssh -o BatchMode=yes spark-pair 'df -BG --output=avail "$HOME" | tail -1' | tr -dc 0-9)
+    [ "$h" -ge $HEAD_GB ] || die "$TITLE needs about $HEAD_GB GB on this Spark; $h GB is free or already downloaded."
+    [ "$w" -ge $WORKER_GB ] || die "$TITLE needs about $WORKER_GB GB on the other Spark; $w GB is free there."
+    ok "disk: enough on both Sparks"
+}
+
+cmd_start() {
+    model "$1"; load_pair; recipe_env
+    step "$TITLE"
+    check_disk "$1"
+    get_recipe
+    if ! command -v hf >/dev/null; then
+        info "installing the Hugging Face CLI in its own environment"
+        python3 -m venv "$HOME/.local/share/mia-pair/venv" && "$HOME/.local/share/mia-pair/venv/bin/pip" install -q -U huggingface_hub ||
+            die "Could not install the Hugging Face CLI." "If python3-venv is missing: sudo apt install python3-venv"
+    fi
+    if [ -f "$CONF/current" ] && [ "$(cat "$CONF/current")" != "$1" ]; then cmd_stop; model "$1"; fi
+    if [ -n "$WEIGHTS" ]; then
+        # This recipe leaves its main download to the user.
+        hf download "$WEIGHTS" --local-dir "$HOME/models/hf/$(basename "$WEIGHTS")" >/dev/null ||
+            die "The model download failed. Run this again to resume it."
+        ok "model downloaded"
+        (cd "$DIR" && ./scripts/prepare.sh)
+    fi
+    echo "$1" >"$CONF/current"
+    (cd "$DIR" && ./start.sh restart) || die "The recipe could not start it; its reason is above."
+    [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$TENSORFOLD_API_KEY") "http://127.0.0.1:$PORT/v1/models")" = 200 ] ||
+        die "It started, but the API does not answer with its key."
+    [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models")" != 200 ] ||
+        printf 'warn  The API also answers without a key. Keep port %s off untrusted networks.\n' "$PORT" >&2
+    touch "$CONF/ready-$1"
+    ok "serving http://127.0.0.1:$PORT/v1   model: $NAME   key: $CONF/api.key"
+}
+
+cmd_stop() {
+    [ -f "$CONF/current" ] || { info "nothing was started"; return 0; }
+    model "$(cat "$CONF/current")"; recipe_env
+    (cd "$DIR" && ./stop.sh)
+    ok "stopped on both Sparks"
+}
+
+cmd=${1:-help}; [ $# -eq 0 ] || shift
+args=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --worker) WORKER_ARG=(--worker "${2:?--worker needs an address}"); shift ;;
+        --yes) ASSUME_YES=1 ;;
+        -*) usage >&2; die "Unknown option: $1" ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+case $cmd in
+    help | -h | --help) usage ;;
+    setup)
+        [ "$(id -u)" != 0 ] || die "Run this as your normal user, not root."
+        yes=(); [ "$ASSUME_YES" = 0 ] || yes=(--yes)
+        bash "$(dirname "$(readlink -f "$0")")/qwen-spark" link "${WORKER_ARG[@]}" "${yes[@]}"
+        load_pair; ok "ready; next: mia-pair start MODEL" ;;
+    start) cmd_start "${args[0]:?Which model? $MODELS}" ;;
+    stop | remove) load_pair; cmd_stop ;;
+    status)
+        [ -f "$CONF/current" ] || die "Nothing was started yet."
+        if [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health")" = 200 ]; then ok "$(cat "$CONF/current"): healthy"
+        else info "$(cat "$CONF/current"): not answering"; exit 1; fi ;;
+    logs) model "$(cat "$CONF/current")"; docker logs -f --tail 100 "$([ "$NAME" = GLM-5.3-Flash ] && echo glm53-spark || echo dsv41-1017-exl3-tf)" ;;
+    dry-run) model "${args[0]:?Which model? $MODELS}"; load_pair; recipe_env; get_recipe; (cd "$DIR" && DRY_RUN=1 ./start.sh) ;;
+    *) usage >&2; die "Unknown command: $cmd" ;;
+esac

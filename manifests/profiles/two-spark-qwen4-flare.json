@@ -1,0 +1,20 @@
+{
+  "id": "two-spark-qwen4-flare",
+  "name": "Two-Spark Qwen 4 (Flare)",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "node": "cluster",
+      "workload": "qwen4-35b-flare-cluster",
+      "notes": "Both Sparks, one model"
+    }
+  ],
+  "guided_workloads": [
+    "qwen4-35b-flare-cluster"
+  ],
+  "notes": [
+    "Fastest published setup for Qwen 4 on two Sparks."
+  ]
+}

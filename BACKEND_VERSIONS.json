@@ -6,7 +6,13 @@
   "node_exporter": "prom/node-exporter:v1.12.1",
   "prometheus": "prom/prometheus:v3.14.0",
   "grafana": "grafana/grafana:13.2.2",
+  "vllm_qwen4_image": "vllm/vllm-openai:qwen4",
+  "vllm_muse_image": "vllm/vllm-openai:muse-glimmer-15",
+  "sparkdash": "ghcr.io/miaai-lab/sparkdash:2.95.0",
+  "sparkdash_source": "https://github.com/MiaAI-Lab/sparkDash.git#v2.95.0",
   "mutable_tags": [
-    "vllm_omni_image"
+    "vllm_omni_image",
+    "vllm_qwen4_image",
+    "vllm_muse_image"
   ]
 }

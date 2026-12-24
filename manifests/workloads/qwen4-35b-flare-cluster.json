@@ -1,0 +1,46 @@
+{
+  "id": "qwen4-35b-flare-cluster",
+  "name": "Qwen4-35B-A3B across two Sparks (Flare)",
+  "category": "llm",
+  "maturity": "candidate",
+  "min_sparks": 2,
+  "max_sparks": 2,
+  "cluster_max_sparks": 2,
+  "interfaces": [
+    "api"
+  ],
+  "intents": [
+    "coding",
+    "chat",
+    "vision"
+  ],
+  "capabilities": [
+    "chat",
+    "vision",
+    "tools",
+    "reasoning"
+  ],
+  "handler": "recipe_cluster",
+  "recommended": true,
+  "backends": [
+    "NVIDIA Flare",
+    "RoCE"
+  ],
+  "models": [
+    "aliasocracy/Qwen4-35B-A3B-NVFP4-Hybrid-Flare-GB10-TP2"
+  ],
+  "recipe": {
+    "script": "flare-pair",
+    "install": [
+      "start",
+      "qwen4"
+    ],
+    "port": 8000,
+    "served_model": "qwen4-35b-a3b",
+    "unit": "flare-pair.service"
+  },
+  "summary": "Qwen 4 split over both Sparks on NVIDIA Hyperflare, the approach with the fastest published two-Spark results for this model.",
+  "notes": [
+    "Before the first deployment, run recipes/flare-pair setup qwen4 in a terminal: it shows who made and signed the package, and asks you to accept them."
+  ]
+}

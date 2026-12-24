@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import os
 import shlex
+import subprocess
 import time
+from pathlib import Path
 
 from .config import load_config, load_secrets, save_secrets
 from .executor import Node, Executor, nodes_from_config as _nodes
 from .native_workloads import VLLM_IMAGE, QWEN_MODEL, stop_known_gpu_workloads, ensure_docker
 from .backend_versions import image, capture_digest
+from .paths import LOG_DIR, ROOT, ensure_dirs
 from .registry import Registry
 from .util import secret_token
 from .workers import bootstrap_all
@@ -312,3 +316,72 @@ def stop_trtllm_cluster():
         ex = Executor(node)
         ex.command("tmux kill-session -t dgxcc-trtllm-api 2>/dev/null || true", timeout=10)
         ex.command("docker rm -f trtllm-multinode >/dev/null 2>&1 || true", timeout=120)
+
+
+def _run_recipe(script: str, *args: str, timeout: int = 1800):
+    """Run a bundled two-Spark recipe on the controller, logging to a file."""
+    ensure_dirs()
+    path = ROOT / "recipes" / Path(script).name
+    log = LOG_DIR / f"recipe-{path.name}.log"
+    # Secrets go through the environment, never the command line.
+    env = dict(os.environ, QWEN_SPARK_API_KEY=_api_key())
+    pair_key = Path.home() / ".ssh" / "dgxcc_ed25519"
+    if pair_key.exists():
+        env["QWEN_SPARK_KEY"] = str(pair_key)
+    if _hf_token():
+        env["HF_TOKEN"] = _hf_token()
+    with open(log, "w", encoding="utf-8") as out:
+        os.chmod(log, 0o600)
+        p = subprocess.run(["bash", str(path), *args], stdin=subprocess.DEVNULL, stdout=out,
+                           stderr=subprocess.STDOUT, env=env, timeout=timeout)
+    if p.returncode != 0:
+        tail = log.read_text(encoding="utf-8", errors="replace")[-3000:]
+        raise RuntimeError(f"{path.name} {args[0]} failed. Full log: {log}\n{tail}")
+
+
+def install_recipe_cluster(manifest: dict):
+    recipe = manifest["recipe"]
+    nodes = _nodes()
+    if len(nodes) != 2:
+        raise RuntimeError("This recipe is for exactly two DGX Sparks.")
+    head = _controller(nodes)
+    worker = next(n for n in nodes if n.name != head.name)
+    for node in nodes:
+        stop_known_gpu_workloads(node)
+    target = f"{worker.ssh_user}@{worker.management_ip}"
+    _run_recipe(recipe["script"], *(a.replace("{worker}", target) for a in recipe["install"]), timeout=12 * 3600)
+    names = [{"name": x} for x in recipe.get("containers") or []]
+    if recipe.get("unit"):
+        names.append({"name": recipe["unit"], "unit": True})
+    rec = {
+        "type": "native-v4-distributed",
+        "workload_id": manifest["id"],
+        "node": head.name,
+        "nodes": [n.name for n in nodes],
+        "containers": [{"node": n.name, **item} for n in nodes for item in names],
+        # The gateway sends this name upstream, so it is the served one.
+        "models": [recipe["served_model"]],
+        "external_models": True,
+        "endpoint": f"http://{head.management_ip}:{int(recipe['port'])}/v1",
+        "distributed": {"backend": "recipe", "script": recipe["script"], "tp": 2,
+                        "start": recipe.get("start") or recipe["install"]},
+        "capabilities": list(manifest.get("capabilities") or []),
+    }
+    Registry().install(f"{manifest['id']}@cluster", rec)
+    return rec
+
+
+def stop_distributed(rec: dict, nodes: list[Node], *, remove=False):
+    """Stop whichever engine runs this record. Returns a message."""
+    distributed = rec.get("distributed") or {}
+    backend = distributed.get("backend")
+    if backend == "ray":
+        stop_vllm_cluster(nodes)
+        return "Stopped distributed Ray/vLLM cluster"
+    if backend == "tensorrt-llm":
+        stop_trtllm_cluster()
+        return "Stopped TensorRT-LLM cluster"
+    if backend == "recipe":
+        _run_recipe(distributed["script"], "remove" if remove else "stop")
+        return "Removed the two-Spark recipe containers" if remove else "Stopped the two-Spark recipe"
+    raise RuntimeError(f"Unknown distributed backend {backend!r}")

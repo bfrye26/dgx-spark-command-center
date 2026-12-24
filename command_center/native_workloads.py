@@ -24,7 +24,15 @@ KNOWN_CONTAINERS = [
     "dgx-omni",
     "comfyui",
     "trtllm-multinode",
+    "qwen38-flash-next",
+    "muse-glimmer-1.5-tf",
+    "glm53-spark",
+    "dsv41-1017-exl3-tf",
+    "dsv41-vision",
 ]
+# Model servers that run as user services instead of containers.
+KNOWN_UNITS = ["flare-pair.service"]
+PAIR_WORKLOADS = {"qwen38-flash-next", "glm53-spark", "dsv41-1017-exl3-tf", *KNOWN_UNITS}
 KNOWN_TMUX = [
     "dgx-ray-head",
     "dgx-ray-worker",
@@ -74,7 +82,11 @@ def known_gpu_workloads(node: Node):
     ex = Executor(node)
     p = ex.command("docker ps --format '{{.Names}}' 2>/dev/null || true", timeout=15)
     names = [x.strip() for x in p.stdout.splitlines() if x.strip()]
-    return [n for n in names if n in KNOWN_CONTAINERS or n.startswith("node-")]
+    found = [n for n in names if n in KNOWN_CONTAINERS or n.startswith("node-")]
+    for unit in KNOWN_UNITS:
+        if ex.command(f"systemctl --user is-active {shlex.quote(unit)} 2>/dev/null || true", timeout=15).stdout.strip() == "active":
+            found.append(unit)
+    return found
 
 
 def stop_known_gpu_workloads(node: Node, preserve: set[str] | None = None):
@@ -83,6 +95,9 @@ def stop_known_gpu_workloads(node: Node, preserve: set[str] | None = None):
     for session in KNOWN_TMUX:
         if session not in preserve:
             ex.command(f"tmux kill-session -t {shlex.quote(session)} 2>/dev/null || true", timeout=20)
+    for unit in KNOWN_UNITS:
+        if unit not in preserve:
+            ex.command(f"systemctl --user disable --now {shlex.quote(unit)} 2>/dev/null || true", timeout=90)
     p = ex.command("docker ps -a --format '{{.Names}}' 2>/dev/null || true", timeout=15)
     names = [x.strip() for x in p.stdout.splitlines() if x.strip()]
     targets = [
@@ -206,7 +221,12 @@ def install_vllm(
     runtime = runtime or {}
     container = str(runtime.get("container") or "dgx-vllm-single")
     port = int(runtime.get("port") or 8000)
-    max_model_len = int(runtime.get("max_model_len") or 65536)
+    max_model_len = runtime.get("max_model_len") or 65536
+    if max_model_len != "auto":
+        max_model_len = int(max_model_len)
+    # Upstream vllm/vllm-openai images already have an entrypoint; naming it
+    # keeps "vllm serve" from being passed to it twice.
+    entrypoint = str(runtime.get("entrypoint") or "")
     gpu_memory = float(runtime.get("gpu_memory_utilization") or 0.70)
     max_num_seqs = int(runtime.get("max_num_seqs") or 4)
     configured_image = image(str(runtime.get("image_key") or "vllm_image"))
@@ -245,7 +265,9 @@ def install_vllm(
         '-v "$HOME/.cache/huggingface:/root/.cache/huggingface" '
         '-v "$HOME/.cache/vllm:/root/.cache/vllm" '
         '-v "$HOME/.triton:/root/.triton" '
-        f"{shlex.quote(configured_image)} vllm serve {shlex.quote(model)} "
+        + (f"--entrypoint {shlex.quote(entrypoint)} {shlex.quote(configured_image)} serve " if entrypoint
+           else f"{shlex.quote(configured_image)} vllm serve ")
+        + f"{shlex.quote(model)} "
         f"--tensor-parallel-size 1 --max-model-len {max_model_len} "
         f"--gpu-memory-utilization {gpu_memory} --max-num-seqs {max_num_seqs} "
         f"--host 0.0.0.0 --port {port} {all_extra} "
@@ -264,6 +286,47 @@ def install_vllm(
         containers=[{"node": node.name, "name": container, "image": configured_image}],
         models=[model],
         endpoint=endpoint,
+        notes=["API key is stored in Command Center secrets on the controller."],
+    )
+
+
+def install_script_recipe(node: Node, manifest: dict, *, stop_conflicts: bool = False):
+    """Run a third-party one-Spark recipe, pinned to a commit, through its own start script."""
+    recipe = manifest["recipe"]
+    container = recipe["container"]
+    ensure_docker(node)
+    if stop_conflicts:
+        stop_known_gpu_workloads(node, preserve={container})
+    else:
+        conflicts = [x for x in known_gpu_workloads(node) if x != container]
+        if conflicts:
+            raise RuntimeError(f"{node.name}: GPU workload(s) already running: {', '.join(conflicts)}")
+    name = recipe["repo"].rsplit("/", 1)[-1].removesuffix(".git")
+    env = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in (recipe.get("env") or {}).items())
+    start = " ".join(shlex.quote(x) for x in recipe["start"])
+    # The key and token arrive on stdin, so neither shows in a process list.
+    script = f'''set -e
+IFS= read -r KEY; IFS= read -r HF_TOKEN || true
+[ -z "$HF_TOKEN" ] || export HF_TOKEN
+exec </dev/null
+KEYFILE="$HOME/"{shlex.quote(recipe["api_key_file"])}
+mkdir -p "$(dirname "$KEYFILE")"; (umask 077; printf '%s\\n' "$KEY" >"$KEYFILE"); chmod 600 "$KEYFILE"
+D="$HOME/.local/share/dgx-spark-command-center/recipes/"{shlex.quote(name)}
+[ -d "$D/.git" ] || git clone -q {shlex.quote(recipe["repo"])} "$D"
+cd "$D"
+git cat-file -e {recipe["commit"]} 2>/dev/null || git fetch -q origin
+git -c advice.detachedHead=false checkout -q {recipe["commit"]}
+env {env} {start} 2>&1
+docker update --restart unless-stopped {shlex.quote(container)} >/dev/null'''
+    p = Executor(node).command(script, timeout=3 * 3600, input_text=f"{_api_key()}\n{_hf_env()}\n")
+    if p.returncode != 0:
+        raise RuntimeError(f"{node.name}: {manifest['name']} did not start:\n{((p.stdout or '') + (p.stderr or ''))[-3000:]}")
+    return NativeResult(
+        node=node.name,
+        workload=manifest["id"],
+        containers=[{"node": node.name, "name": container}],
+        models=[recipe["served_model"]],
+        endpoint=f"http://{node.management_ip or '127.0.0.1'}:{int(recipe['port'])}/v1",
         notes=["API key is stored in Command Center secrets on the controller."],
     )
 

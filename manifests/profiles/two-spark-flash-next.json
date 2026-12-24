@@ -1,0 +1,20 @@
+{
+  "id": "two-spark-flash-next",
+  "name": "Two-Spark Flagship Coder",
+  "min_sparks": 2,
+  "exact_sparks": 2,
+  "automatic": true,
+  "assignments": [
+    {
+      "node": "cluster",
+      "workload": "qwen38-flash-next-vllm-cluster",
+      "notes": "Both Sparks, one model"
+    }
+  ],
+  "guided_workloads": [
+    "qwen38-flash-next-vllm-cluster"
+  ],
+  "notes": [
+    "Best single-agent quality and speed: Qwen3.8-Flash-Next split over both Sparks."
+  ]
+}
